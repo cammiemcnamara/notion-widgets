@@ -72,7 +72,7 @@
     setTimeout(function () { h.remove(); }, 2600);
   }
 
-  // phases: wait -> run -> hug -> rest -> (fade) -> wait
+  // phases: wait -> run -> hug -> out -> wait, round and round
   var phase, t0, kx, last, lastHeart, runId = 0;
   function start() {
     runId++;
@@ -81,6 +81,7 @@
     phase = 'wait'; t0 = performance.now(); last = t0; lastHeart = 0;
     kx = -KS * 1.1;
     kay.style.opacity = 0; hug.style.opacity = 0; dax.style.opacity = 1;
+    kay.style.transform = 'translateX(' + kx + 'px)';
     frame(dax, S, 0);
     if (reduce) { dax.style.opacity = 0; hug.style.opacity = 1; frame(hug, S, 12); return; }
     var id = runId;
@@ -90,7 +91,7 @@
       var t = (now - t0) / 1000;
       if (phase === 'wait') {
         frame(dax, S, Math.floor(t / 0.5) % 2);            // hands in pockets, shifting his weight
-        if (t > 1.6) { phase = 'run'; t0 = now; kay.style.opacity = 1; }
+        if (t > 1.2) { phase = 'run'; t0 = now; kay.style.opacity = 1; }
       } else if (phase === 'run') {
         var speed = Math.max(170, W / 3.4);                 // she covers the page in about three and a half seconds
         kx += speed * dt;
@@ -111,18 +112,11 @@
           for (var i = 0; i < 34; i++) setTimeout(heart, i * 30, true);
         }
       } else if (phase === 'hug') {
-        var i2 = 1 + Math.floor(t / 0.11);
-        if (i2 > 15) i2 = 8 + ((i2 - 16) % 8);              // then they just sway
-        frame(hug, S, i2);
-        if (now - lastHeart > 170) { heart(Math.random() < 0.3); lastHeart = now; }
-        if (t > 9) { phase = 'rest'; t0 = now; }
-      } else if (phase === 'rest') {
-        frame(hug, S, 8 + Math.floor(t / 0.16) % 8);
-        if (now - lastHeart > 900) { heart(false); lastHeart = now; }
-        if (t > 14) { phase = 'out'; t0 = now; hug.style.opacity = 0; frame(dax, S, 0); dax.style.opacity = 1; }
+        frame(hug, S, Math.min(15, 1 + Math.floor(t / 0.11)));   // the catch plays once, then they hold still
+        if (t < 2.4 && now - lastHeart > 170) { heart(Math.random() < 0.3); lastHeart = now; }
+        if (t > 3.2) { phase = 'out'; t0 = now; hug.style.opacity = 0; }
       } else if (phase === 'out') {
-        frame(hug, S, 8 + Math.floor(t / 0.16) % 8);
-        if (t > 0.8) { start(); return; }
+        if (t > 0.9) { start(); return; }
       }
       requestAnimationFrame(tick);
     });
