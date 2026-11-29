@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Parade</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #191919; overflow: hidden; }
+  #stage { position: relative; width: 100%; height: 100%; }
+  /* the line they march along, the same weight as a Notion divider */
+  #line { position: absolute; left: 0; right: 0; bottom: 9px; height: 1px; background: rgba(255, 255, 255, 0.13); }
+  #march { position: absolute; left: 0; bottom: 9px; display: flex; align-items: flex-end; will-change: transform; }
+  .sp { background-repeat: no-repeat; flex: none; filter: drop-shadow(0 0 1px rgba(255, 236, 205, 0.6)); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="line"></div>
+  <div id="march"></div>
+</div>
+<script>
+(function () {
+  // back of the line first: the duck is towed, the other three walk
+  var cast = [
+    { name: 'duck', n: 8,  w: 92,  h: 90,  ms: 90, gap: -4 },
+    { name: 'bart', n: 12, w: 84,  h: 110, ms: 90, gap: 16 },
+    { name: 'lyra', n: 12, w: 113, h: 120, ms: 95, gap: 18 },
+    { name: 'haku', n: 12, w: 151, h: 150, ms: 80, gap: 0 }
+  ];
+  var stage = document.getElementById('stage'), march = document.getElementById('march');
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var els = cast.map(function (c) {
+    var d = document.createElement('div'); d.className = 'sp';
+    d.style.backgroundImage = 'url(cabinet/chibi/parade-' + c.name + '.png)';
+    march.appendChild(d); return d;
+  });
+  var k = 0.5, groupW = 0, x = 0, W = 0, last = 0;
+  function layout() {
+    W = stage.clientWidth;
+    var H = stage.clientHeight;
+    k = Math.max(0.3, Math.min((H - 16) / 150, 0.6));     // the dog is the tallest; everyone scales with him
+    groupW = 0;
+    cast.forEach(function (c, i) {
+      var e = els[i];
+      e.style.width = (c.w * k) + 'px'; e.style.height = (c.h * k) + 'px';
+      e.style.backgroundSize = (c.w * c.n * k) + 'px ' + (c.h * k) + 'px';
+      e.style.marginRight = (c.gap * k) + 'px';
+      groupW += (c.w + c.gap) * k;
+    });
+    if (reduce) { x = (W - groupW) / 2; march.style.transform = 'translateX(' + x + 'px)'; }
+  }
+  function tick(now) {
+    var dt = Math.min(80, now - last) / 1000; last = now;
+    x += 46 * k / 0.5 * dt;                                // a dignified pace
+    if (x > W + 10) x = -groupW - 10;
+    march.style.transform = 'translateX(' + x + 'px)';
+    cast.forEach(function (c, i) {
+      var f = Math.floor(now / c.ms) % c.n;
+      els[i].style.backgroundPosition = (-f * c.w * k) + 'px 0';
+    });
+    requestAnimationFrame(tick);
+  }
+  layout();
+  x = -groupW * 0.2;
+  var rz; window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(layout, 150); });
+  if (!reduce) requestAnimationFrame(function (t) { last = t; tick(t); });
+})();
+</script>
+</body>
+</html>
