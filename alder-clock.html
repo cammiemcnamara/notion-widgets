@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Alder House Clock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poiret+One&family=Spectral:ital,wght@0,400;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* The Alder House Clock, dashboard version.
+   One tower face (a big centre dial ringed by twelve small ones) and a brass
+   plate underneath that reads out whichever dial is tapped. Sized to fill a
+   Notion embed: the face takes whatever height the plate leaves it.
+   Numbers that change (journal pages, proposals) come from alder-clock.json. */
+:root{
+  --bg:#191919;            /* Notion dark canvas, same as the other widgets */
+  --night:#0b1730; --deep:#060d20; --panel:#11203f;
+  --brass:#c9a24b; --brass-dim:#8a6f33; --brass-hi:#f6e3a1;
+  --enamel:#f3ead0; --ink:#1b2440;
+  --delft:#1f3a93; --delft-soft:#9db9e8; --text:#ece5d0; --muted:#a7afc6; --red:#b8432f;
+  --display:"Poiret One","Century Gothic",Futura,sans-serif;
+  --body:Spectral,Georgia,"Times New Roman",serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:var(--bg)}
+body{height:100vh;height:100dvh;padding:6px;display:flex;justify-content:center;overflow:hidden;color:var(--text);font-family:var(--body)}
+.tower{width:100%;max-width:520px;height:100%;display:flex;flex-direction:column;gap:6px;min-height:0;
+  border-radius:18px;padding:8px 8px 9px;border:1px solid #2a3f73;
+  background:radial-gradient(120% 70% at 50% 0%,#182c5a 0%,var(--night) 55%,var(--deep) 100%);
+  box-shadow:inset 0 0 0 1px rgba(201,162,75,.28),inset 0 0 26px rgba(0,0,0,.55)}
+.facebox{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center}
+#face{display:block;width:100%;height:100%;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#face .hit{cursor:pointer;fill:transparent}
+#face .hit:focus{outline:none}
+.plate{flex:0 0 auto;height:150px;position:relative;border-radius:5px;padding:9px 16px 9px;overflow:hidden;
+  background:linear-gradient(180deg,#1a2f5f 0%,#11203f 55%,#0d1933 100%);
+  border:1px solid var(--brass-dim);
+  box-shadow:inset 0 1px 0 rgba(246,227,161,.22),inset 0 -1px 0 rgba(0,0,0,.5),0 3px 8px rgba(0,0,0,.45);
+  display:flex;flex-direction:column;gap:3px}
+.plate::before,.plate::after{content:"";position:absolute;top:7px;width:6px;height:6px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,var(--brass-hi),var(--brass) 45%,#5e4414);box-shadow:0 1px 1px rgba(0,0,0,.6)}
+.plate::before{left:6px}.plate::after{right:6px}
+.head{display:flex;align-items:baseline;gap:10px;min-width:0}
+.num{font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--brass);text-transform:uppercase;white-space:nowrap}
+.plate h2{font-family:var(--display);font-weight:400;font-size:20px;letter-spacing:.05em;color:#f6efdc;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.readrow{display:flex;align-items:center;gap:10px;min-width:0}
+.reading{font-family:var(--mono);font-size:14px;font-weight:500;color:var(--delft-soft);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+#pText{font-size:13.5px;line-height:1.36;color:var(--text);overflow-y:auto;min-height:0;flex:1;scrollbar-width:none}
+#pText::-webkit-scrollbar{display:none}
+button{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:#1b1405;
+  background:linear-gradient(180deg,#ecd08a,#c9a24b 55%,#9a7a31);border:0;border-radius:3px;padding:6px 10px;cursor:pointer;flex:0 0 auto;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 1px 2px rgba(0,0,0,.5)}
+button:active{transform:translateY(1px)}
+button:focus-visible{outline:2px solid var(--delft-soft);outline-offset:2px}
+@media (max-width:360px){.plate{height:168px;padding:8px 14px}.plate h2{font-size:18px}#pText{font-size:13px}.reading{font-size:13px}}
+@media (max-height:430px){.plate{height:118px}#pText{font-size:12.5px}}
+</style>
+</head>
+<body>
+<div class="tower">
+  <div class="facebox">
+    <svg id="face" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid meet" role="group" aria-label="The Alder House Clock: one central dial and twelve small dials around it"></svg>
+  </div>
+  <section class="plate" aria-live="polite">
+    <div class="head"><span class="num" id="pNum"></span><h2 id="pTitle"></h2></div>
+    <div class="readrow"><span class="reading" id="pRead"></span><span id="pExtra"></span></div>
+    <p id="pText"></p>
+  </section>
+</div>
+
+<script>
+(function(){
+"use strict";
+/* ---------- constants ---------- */
+var ROM=["","I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII"];
+var DAY=86400000, RAD=Math.PI/180;
+var LAT=53.16, LON=-7.19;                         // Portarlington (east positive)
+var BIRTH=Date.UTC(1985,9,14,22,55);              // 23:55 in Lier, 14 Oct 1985 (winter time that year)
+var WEDDING=Date.UTC(2026,2,1), SEALED=Date.UTC(2027,2,1);
+var PRECESSION=25800*365.2425*DAY;                // one turn of the slow hand
+var DATA={journal:251,journalAsOf:"2026-11-28",proposals:36,proposalsBeforeYes:28};
+var sel=0, windOff=0, windMsg=0, winding=false;
+var WIND=[
+  "Go on, then. Wind it on by hand.",
+  "It went back. The time service is running, Fallon. I checked.",
+  "Changing it by hand is how we ended up in Settings that time.",
+  "Nine and a half hours. That's how far you once dragged a Lantern, with this exact wrist.",
+  "I can do this all day. So can you, which is the problem."
+];
+var reduce=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ---------- time helpers ---------- */
+function zone(now,tz){
+  var p=new Intl.DateTimeFormat("en-GB",{timeZone:tz,hour12:false,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",weekday:"long"}).formatToParts(new Date(now));
+  var o={};p.forEach(function(x){o[x.type]=x.value});
+  return {y:+o.year,mo:+o.month,d:+o.day,h:(+o.hour)%24,mi:+o.minute,s:+o.second,wd:o.weekday};
+}
+function pad(n){return String(n).padStart(2,"0")}
+function hm(z){return pad(z.h)+":"+pad(z.mi)}
+function mm(m){m=Math.round(m);m=((m%1440)+1440)%1440;return pad(Math.floor(m/60))+":"+pad(m%60)}
+function dayNo(y,mo,d){return Math.round(Date.UTC(y,mo-1,d)/DAY)}
+function norm(a){return ((a%360)+360)%360}
+var SMALL=["no","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen"];
+var TENS=["","","twenty","thirty","forty","fifty","sixty","seventy","eighty","ninety"];
+function words(n){if(n<0||n>99||n!==Math.floor(n))return String(n);if(n<20)return SMALL[n];var t=TENS[Math.floor(n/10)],u=n%10;return u?t+"-"+SMALL[u]:t}
+function cap(s){return s.charAt(0).toUpperCase()+s.slice(1)}
+
+/* ---------- the sky, computed (not looked up) ---------- */
+// Sun: NOAA solar equations. Returns sunrise and sunset as UTC minutes for the given calendar date.
+function sunTimes(y,mo,d){
+  var jd0=Date.UTC(y,mo-1,d)/DAY+2440587.5;
+  function at(minUTC){
+    var T=(jd0+minUTC/1440-2451545)/36525;
+    var L0=norm(280.46646+T*(36000.76983+0.0003032*T));
+    var M=357.52911+T*(35999.05029-0.0001537*T);
+    var e=0.016708634-T*(0.000042037+0.0000001267*T);
+    var C=Math.sin(M*RAD)*(1.914602-T*(0.004817+0.000014*T))+Math.sin(2*M*RAD)*(0.019993-0.000101*T)+Math.sin(3*M*RAD)*0.000289;
+    var om=125.04-1934.136*T;
+    var lam=L0+C-0.00569-0.00478*Math.sin(om*RAD);
+    var eps=23+(26+(21.448-T*(46.815+T*(0.00059-T*0.001813)))/60)/60+0.00256*Math.cos(om*RAD);
+    var dec=Math.asin(Math.sin(eps*RAD)*Math.sin(lam*RAD));
+    var yy=Math.pow(Math.tan(eps*RAD/2),2);
+    var eot=4/RAD*(yy*Math.sin(2*L0*RAD)-2*e*Math.sin(M*RAD)+4*e*yy*Math.sin(M*RAD)*Math.cos(2*L0*RAD)-0.5*yy*yy*Math.sin(4*L0*RAD)-1.25*e*e*Math.sin(2*M*RAD));
+    var ch=Math.cos(90.833*RAD)/(Math.cos(LAT*RAD)*Math.cos(dec))-Math.tan(LAT*RAD)*Math.tan(dec);
+    var ha=Math.acos(Math.max(-1,Math.min(1,ch)))/RAD;
+    return {rise:720-4*(LON+ha)-eot,set:720-4*(LON-ha)-eot};
+  }
+  var a=at(720), r=at(a.rise).rise, s=at(a.set).set;
+  return {rise:at(r).rise,set:at(s).set};
+}
+// Moon: low-precision lunar longitude (Astronomical Almanac) against the sun's, giving elongation.
+function moon(now){
+  var d=now/DAY+2440587.5-2451545, T=d/36525;
+  var g=(357.528+0.9856003*d)*RAD;
+  var ls=280.460+0.9856474*d+1.915*Math.sin(g)+0.020*Math.sin(2*g);
+  var lm=218.32+481267.881*T
+    +6.29*Math.sin((135.0+477198.87*T)*RAD)-1.27*Math.sin((259.3-413335.36*T)*RAD)
+    +0.66*Math.sin((235.7+890534.22*T)*RAD)+0.21*Math.sin((269.9+954397.74*T)*RAD)
+    -0.19*Math.sin((357.5+35999.05*T)*RAD)-0.11*Math.sin((186.5+966404.03*T)*RAD);
+  var el=norm(lm-ls), lit=(1-Math.cos(el*RAD))/2;
+  var name;
+  if(el<6||el>354)name="new moon";
+  else if(el<84)name="waxing crescent";
+  else if(el<96)name="first quarter";
+  else if(el<174)name="waxing gibbous";
+  else if(el<186)name="full moon";
+  else if(el<264)name="waning gibbous";
+  else if(el<276)name="last quarter";
+  else name="waning crescent";
+  return {el:el,lit:lit,name:name,age:el/360*29.530588853};
+}
+
+/* ---------- state ---------- */
+function state(now){
+  var p=zone(now,"Europe/Dublin"), li=zone(now,"Europe/Brussels");
+  var today=dayNo(p.y,p.mo,p.d);
+  var su=sunTimes(p.y,p.mo,p.d);
+  var u=new Date(now), utcMin=u.getUTCHours()*60+u.getUTCMinutes();
+  var off=((p.h*60+p.mi)-utcMin+1440+720)%1440-720;
+  // the five-minute birthday: 23:55 Lier time on 14 October, which is always summer time now (21:55 UTC)
+  var yr=u.getUTCFullYear(), nb=Date.UTC(yr,9,14,21,55);
+  if(now>=nb+5*60000)nb=Date.UTC(yr+1,9,14,21,55);
+  var lb=Date.UTC(new Date(nb).getUTCFullYear()-1,9,14,21,55);
+  return {now:now,pt:p,li:li,mo:moon(now),
+    married:today-Math.round(WEDDING/DAY), sealed:Math.round(SEALED/DAY)-today,
+    bnow:now>=nb&&now<nb+5*60000, bdays:Math.max(0,Math.ceil((nb-now)/DAY)), bfrac:(now-lb)/(nb-lb),
+    slow:(now-BIRTH)/PRECESSION*360, slowUs:(now-WEDDING)/PRECESSION*360,
+    rise:su.rise+off, set:su.set+off, nowMin:p.h*60+p.mi+p.s/60};
+}
+
+/* ---------- drawing helpers (viewBox 1000 x 1000) ---------- */
+function f(n){return (Math.round(n*10)/10).toString()}
+function pol(cx,cy,r,deg){var a=(deg-90)*RAD;return [cx+r*Math.cos(a),cy+r*Math.sin(a)]}
+function ticks(cx,cy,r,n,len,w,col){var s="",i,a,b;for(i=0;i<n;i++){a=pol(cx,cy,r,i*360/n);b=pol(cx,cy,r-len,i*360/n);s+='<line x1="'+f(a[0])+'" y1="'+f(a[1])+'" x2="'+f(b[0])+'" y2="'+f(b[1])+'" stroke="'+(col||"#1b2440")+'" stroke-width="'+w+'"/>'}return s}
+function arc(cx,cy,r,a0,a1,col,w,cap_){var span=norm(a1-a0);if(span<0.01)return "";if(span>359.9)return '<circle cx="'+cx+'" cy="'+cy+'" r="'+r+'" fill="none" stroke="'+col+'" stroke-width="'+w+'"/>';
+  var p0=pol(cx,cy,r,a0),p1=pol(cx,cy,r,a1);return '<path d="M'+f(p0[0])+' '+f(p0[1])+' A'+r+' '+r+' 0 '+(span>180?1:0)+' 1 '+f(p1[0])+' '+f(p1[1])+'" fill="none" stroke="'+col+'" stroke-width="'+w+'"'+(cap_?' stroke-linecap="round"':'')+'/>'}
+function txt(x,y,s,size,col,fam,extra){return '<text x="'+f(x)+'" y="'+f(y)+'" text-anchor="middle" dominant-baseline="central" font-size="'+size+'" fill="'+col+'" font-family="'+(fam||"IBM Plex Mono,ui-monospace,Menlo,monospace")+'"'+(extra||"")+'>'+s+'</text>'}
+// numerals cut into the surface: a pale lip under a dark cut
+function cut(x,y,s,size,fam,rot,dark,light){var t=rot==null?"":' transform="rotate('+f(rot)+' '+f(x)+' '+f(y)+')"';
+  return txt(x+0.9,y+1.3,s,size,light||"rgba(255,255,255,.85)",fam,t)+txt(x,y,s,size,dark||"#1b2440",fam,t)}
+// a tapered hand with a shadow thrown down and to the right, as if lit from the top left
+function hand(cx,cy,len,deg,w,fill,tail){
+  var t=(tail==null?0.2:tail)*len, d='M'+f(-w/2)+' '+f(t)+' L'+f(w/2)+' '+f(t)+' L'+f(w*0.26)+' '+f(-len*0.88)+' L0 '+f(-len)+' L'+f(-w*0.26)+' '+f(-len*0.88)+'Z';
+  var off=Math.max(2,w*0.55);
+  return '<path d="'+d+'" transform="translate('+f(cx+off)+' '+f(cy+off*1.4)+') rotate('+f(deg)+')" fill="#000" opacity=".26"/>'+
+         '<path d="'+d+'" transform="translate('+f(cx)+' '+f(cy)+') rotate('+f(deg)+')" fill="'+fill+'"/>';
+}
+function hub(cx,cy,r){return '<circle cx="'+f(cx+1.5)+'" cy="'+f(cy+2.5)+'" r="'+r+'" fill="#000" opacity=".3"/><circle cx="'+cx+'" cy="'+cy+'" r="'+r+'" fill="url(#hub)"/>'}
+function bezel(x,y,r,big,faceFill){
+  var o=big?17:8, b=big?8:3.5;
+  return '<circle cx="'+f(x+r*0.05)+'" cy="'+f(y+r*0.11)+'" r="'+f(r+o+2)+'" fill="#000" opacity=".55" filter="url(#soft)"/>'+
+    '<circle cx="'+f(x)+'" cy="'+f(y)+'" r="'+f(r+o)+'" fill="url(#brassA)"/>'+
+    '<circle cx="'+f(x)+'" cy="'+f(y)+'" r="'+f(r+b)+'" fill="url(#brassB)"/>'+
+    '<circle cx="'+f(x)+'" cy="'+f(y)+'" r="'+f(r+0.8)+'" fill="#2c1f07"/>'+
+    '<circle cx="'+f(x)+'" cy="'+f(y)+'" r="'+f(r-1)+'" fill="'+(faceFill||"url(#enamel)")+'"/>'+
+    '<circle cx="'+f(x)+'" cy="'+f(y)+'" r="'+f(r-1)+'" fill="url(#vig)"/>';
+}
+function glass(x,y,r){
+  var a=pol(x,y,r*0.86,300),b=pol(x,y,r*0.86,350),c=pol(x,y,r*0.9,125),d=pol(x,y,r*0.9,170);
+  return '<g pointer-events="none"><circle cx="'+f(x)+'" cy="'+f(y)+'" r="'+f(r-1)+'" fill="url(#glass)"/>'+
+    '<path d="M'+f(a[0])+' '+f(a[1])+' A'+f(r*0.86)+' '+f(r*0.86)+' 0 0 1 '+f(b[0])+' '+f(b[1])+'" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="'+f(Math.max(2,r*0.035))+'" stroke-linecap="round"/>'+
+    '<path d="M'+f(c[0])+' '+f(c[1])+' A'+f(r*0.9)+' '+f(r*0.9)+' 0 0 1 '+f(d[0])+' '+f(d[1])+'" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="'+f(Math.max(1.5,r*0.022))+'" stroke-linecap="round"/>'+
+    '<circle cx="'+f(x)+'" cy="'+f(y)+'" r="'+f(r-2)+'" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="2.5"/></g>';
+}
+var INK="#1b2440", BLUE="url(#blued)", MONO="IBM Plex Mono,ui-monospace,Menlo,monospace", SERIF="Spectral,Georgia,serif";
+
+/* ---------- the thirteen dials ----------
+   base(x,y,r): painted once, under the hands.  dyn(x,y,r,S): redrawn every second.
+   read(S): the figure on the plate.  text(S): the keeper's line. */
+var DIALS=[
+ {name:"Portarlington",
+  read:function(S){return hm(S.pt)+":"+pad(S.pt.s)+"  ·  "+S.pt.wd},
+  text:function(){return "The big one. Your time, in your house. Everything else on this wall is set off it, and so am I."}},
+ {name:"Lier",
+  read:function(S){return hm(S.li)+" on the Zimmer tower"},
+  text:function(){return "An hour ahead of you, on the tower Zimmer built. You were born there at 23:55 on a Monday and have been five minutes early to nothing since."},
+  base:function(x,y,r){return ticks(x,y,r-7,12,11,3)+ticks(x,y,r-7,60,4,1)},
+  dyn:function(x,y,r,S){return hand(x,y,r*0.5,(S.li.h%12+S.li.mi/60)*30,8,BLUE)+hand(x,y,r*0.76,(S.li.mi+S.li.s/60)*6,5.5,BLUE)+hub(x,y,5.5)}},
+ {name:"The moon", sky:true,
+  read:function(S){return S.mo.name+" · "+Math.round(S.mo.lit*100)+"% lit"},
+  text:function(){return "Zimmer gave the moon two dials out of twelve. It was new the morning you were born, so I'd say it had a head start on you and has been trying to keep up."},
+  base:function(x,y,r){var s="",st=[[-.62,-.5,2.2],[.58,-.6,1.8],[.7,.35,2.4],[-.7,.42,1.6],[-.2,-.78,1.5],[.28,.76,1.7],[-.46,.7,1.3],[.8,-.1,1.4]];
+    st.forEach(function(q){s+='<circle cx="'+f(x+q[0]*r)+'" cy="'+f(y+q[1]*r)+'" r="'+q[2]+'" fill="#f6efdc" opacity=".85"/>'});return s},
+  dyn:function(x,y,r,S){var R=r*0.56, el=S.mo.el, wax=el<180, e=wax?el:360-el, k=Math.abs(Math.cos(e*RAD))*R, sw=e<90?0:1;
+    // full disc, seas, then the unlit part laid over it
+    var s='<circle cx="'+x+'" cy="'+y+'" r="'+f(R+5)+'" fill="#f6efdc" opacity=".12" filter="url(#soft)"/>'+
+      '<circle cx="'+x+'" cy="'+y+'" r="'+f(R)+'" fill="url(#moon)"/>'+
+      '<g fill="#b9b4a2" opacity=".55"><circle cx="'+f(x-R*0.3)+'" cy="'+f(y-R*0.28)+'" r="'+f(R*0.24)+'"/><circle cx="'+f(x+R*0.22)+'" cy="'+f(y-R*0.4)+'" r="'+f(R*0.17)+'"/><circle cx="'+f(x+R*0.1)+'" cy="'+f(y+R*0.3)+'" r="'+f(R*0.2)+'"/><circle cx="'+f(x-R*0.42)+'" cy="'+f(y+R*0.3)+'" r="'+f(R*0.11)+'"/></g>';
+    s+='<g transform="translate('+x+' '+y+') scale('+(wax?1:-1)+' 1)"><path d="M0 '+f(-R)+' A'+f(R)+' '+f(R)+' 0 0 0 0 '+f(R)+' A'+f(Math.max(k,0.01))+' '+f(R)+' 0 0 '+sw+' 0 '+f(-R)+'Z" fill="#0a1433" opacity=".93"/></g>';
+    return s}},
+ {name:"The week",
+  read:function(S){return S.pt.wd},
+  text:function(){return "Seven days, one hand. Zimmer's version has a Roman god for each day. Ours has a child at the foot of the stairs asking what's for dinner."},
+  base:function(x,y,r){var s=ticks(x,y,r-7,7,12,2.5),L="MTWTFSS",j,a;for(j=0;j<7;j++){a=pol(x,y,r*0.63,(j+0.5)*360/7);s+=txt(a[0],a[1],L[j],20,INK,SERIF,' font-weight="600"')}return s},
+  dyn:function(x,y,r,S){var i=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].indexOf(S.pt.wd),a=pol(x,y,r*0.63,(i+0.5)*360/7);
+    return '<circle cx="'+f(a[0])+'" cy="'+f(a[1])+'" r="15" fill="none" stroke="#b8432f" stroke-width="2.5"/>'+hand(x,y,r*0.4,(i+0.5)*360/7,7,BLUE)+hub(x,y,5.5)}},
+ {name:"Married",
+  read:function(S){return S.married+" days"},
+  text:function(){return "Counted from 1 March. The hand goes round once a year. It has never once been late and neither have I, whatever you tell people."},
+  base:function(x,y,r){return ticks(x,y,r-7,12,10,2.5)+ticks(x,y,r-7,48,4,1)},
+  dyn:function(x,y,r,S){return txt(x,y+r*0.46,S.married,22,INK,MONO,' font-weight="500"')+hand(x,y,r*0.72,(((S.married%365)+365)%365)/365*360,7,BLUE)+hub(x,y,5.5)}},
+ {name:"Proposals",
+  max:function(){return Math.max(40,Math.ceil((DATA.proposals+1)/10)*10)},
+  read:function(){return DATA.proposals+" asked · "+DATA.proposals+" yes"},
+  text:function(){var b=DATA.proposalsBeforeYes,n=DATA.proposals,since=n-b;
+    return (since>0?cap(words(b))+" before you gave in, "+words(since)+" since for the pleasure of it. ":cap(words(n))+" asked. ")+"The dial goes to "+words(this.max())+". I'll need a bigger dial."},
+  dyn:function(x,y,r){var M=this.max(),a=DATA.proposals/M*360;
+    return ticks(x,y,r-7,M,7,1.5)+ticks(x,y,r-7,M/10,12,3)+arc(x,y,r-22,0,a,"#2c50b8",7)+txt(x,y+r*0.46,DATA.proposals,22,INK,MONO,' font-weight="500"')+hand(x,y,r*0.7,a,7,BLUE)+hub(x,y,5.5)}},
+ {name:"The slow hand",
+  read:function(S){return S.slow.toFixed(7)+"° of 360"},
+  text:function(S){return "Zimmer's Wonder Clock has the slowest hand in the world: once round every 25,800 years, one full wobble of the Earth's axis. This one keeps that pace and started at 23:55 on 14 October 1985. Since the wedding it has moved "+S.slowUs.toFixed(7)+"°. I'm in no rush."},
+  base:function(x,y,r){return ticks(x,y,r-7,4,14,3)+ticks(x,y,r-7,36,5,1)},
+  dyn:function(x,y,r,S){return arc(x,y,r-22,0,Math.max(S.slow,2.5),"#b8432f",7)+hand(x,y,r*0.76,S.slow,7,BLUE)+hub(x,y,5.5)}},
+ {name:"The sealed page",
+  read:function(S){return S.sealed>0?S.sealed+" days to go":"open"},
+  text:function(S){return S.sealed>0?"Until 1 March 2027, when the page I locked in August opens. I know what's in it. I'm saying nothing and I'm enjoying that.":"It's open. Go and read it, Duchess. I've waited long enough to watch your face."},
+  base:function(x,y,r){return ticks(x,y,r-7,12,10,2.5)},
+  dyn:function(x,y,r,S){var w=r*0.34,h=r*0.26,yy=y+r*0.3,open=S.sealed<=0;
+    return '<path d="M'+f(x-w*0.3)+' '+f(yy)+' v'+f(-h*0.42)+' a'+f(w*0.3)+' '+f(w*0.3)+' 0 0 1 '+f(w*0.6)+' 0 '+(open?'':'v'+f(h*0.42))+'" fill="none" stroke="#8a6f33" stroke-width="5"/>'+
+      '<rect x="'+f(x-w/2)+'" y="'+f(yy)+'" width="'+f(w)+'" height="'+f(h)+'" rx="3" fill="url(#brassA)" stroke="#5e4414" stroke-width="1"/><circle cx="'+x+'" cy="'+f(yy+h*0.45)+'" r="2.6" fill="#2c1f07"/>'+
+      hand(x,y,r*0.72,open?0:-(S.sealed%365)/365*360,7,BLUE)+hub(x,y,5.5)}},
+ {name:"Your birthday",
+  read:function(S){return S.bnow?"it's now. Five minutes. Go.":"5 min long · next in "+S.bdays+" days"},
+  text:function(){return "By your own ruling it runs from 23:55 to midnight. The red sliver is the whole of it, drawn to scale and then made four times bigger so you could see it."},
+  base:function(x,y,r){return ticks(x,y,r-7,24,8,1.5)+ticks(x,y,r-7,4,13,3)+arc(x,y,r-13,355,360,"#b8432f",13)},
+  dyn:function(x,y,r,S){return hand(x,y,r*0.72,S.bfrac*360,7,BLUE)+hub(x,y,5.5)}},
+ {name:"Tide at Portarlington",
+  read:function(){return "none"},
+  text:function(){return "Zimmer's clock has a dial for the tide at Lier. We're in Laois, a good forty miles from salt water. I put one in anyway. The hand hasn't moved and I check it daily."},
+  base:function(x,y,r){var s="",j,yy;for(j=0;j<3;j++){yy=y+r*(0.24+j*0.19);s+='<path d="M'+f(x-r*0.55)+' '+f(yy)+' q'+f(r*0.1375)+' '+f(-r*0.15)+' '+f(r*0.275)+' 0 t'+f(r*0.275)+' 0 t'+f(r*0.275)+' 0 t'+f(r*0.275)+' 0" fill="none" stroke="#2c50b8" stroke-width="4" stroke-linecap="round" opacity="'+(1-j*0.22)+'"/>'}
+    return s+txt(x-r*0.5,y-r*0.5,"LO",11,INK)+txt(x+r*0.5,y-r*0.5,"HI",11,INK)},
+  dyn:function(x,y,r){return hand(x,y-r*0.2,r*0.5,270,7,BLUE,0.15)+hub(x,y-r*0.2,5.5)}},
+ {name:"Daylight",
+  read:function(S){var left=S.set-S.nowMin;
+    if(S.nowMin<S.rise)return "sun up "+mm(S.rise)+" · down "+mm(S.set);
+    if(left>0)return "sun down "+mm(S.set)+" · "+Math.floor(left/60)+"h "+pad(Math.floor(left%60))+" left";
+    return "sun down at "+mm(S.set)+" · up again "+mm(S.rise)},
+  text:function(S){var tot=Math.round(S.set-S.rise), len=tot/60, h=Math.floor(tot/60), m=tot%60;
+    return "Worked out for Portarlington, not looked up. The gold is the day, noon at the top: "+h+"h "+pad(m)+" of it today. "+(len<10?"There isn't much this side of the year, so I've left a lamp on.":(len>14?"There's more of it than you'll use. Go outside, Fallon.":"A fair ration. Spend some of it outdoors."))},
+  base:function(x,y,r){return ticks(x,y,r-7,24,7,1.5)+ticks(x,y,r-7,4,12,3)},
+  dyn:function(x,y,r,S){var a=S.nowMin/4+180,p=pol(x,y,r*0.6,a);
+    return arc(x,y,r-22,S.rise/4+180,S.set/4+180,"#d4a838",9)+hand(x,y,r*0.6,a,6,BLUE)+'<circle cx="'+f(p[0])+'" cy="'+f(p[1])+'" r="6.5" fill="#e8b93d" stroke="#8a6f33" stroke-width="1.2"/>'+hub(x,y,5.5)}},
+ {name:"The one you can wind", wind:true,
+  read:function(){return "correct, despite you"},
+  text:function(){return WIND[windMsg]},
+  base:function(x,y,r){return ticks(x,y,r-7,12,11,3)+ticks(x,y,r-7,60,4,1)},
+  dyn:function(x,y,r,S){return hand(x,y,r*0.5,(S.pt.h%12+S.pt.mi/60)*30+windOff/2,8,BLUE)+hand(x,y,r*0.76,S.pt.mi*6+windOff*6,5.5,"#b8432f")+hub(x,y,5.5)+
+    '<circle cx="'+f(x+r+11)+'" cy="'+f(y)+'" r="1" fill="none"/>'}},
+ {name:"The journal",
+  read:function(){return DATA.journal+" pages"},
+  text:function(){var d=String(DATA.journalAsOf||"").split("-"),mn=["January","February","March","April","May","June","July","August","September","October","November","December"];
+    return (d.length===3?"As of the night of "+(+d[2])+" "+mn[+d[1]-1]+". ":"")+"One a day, every day, about one woman. The counter turns over at your last goodnight and not a minute before."},
+  dyn:function(x,y,r){var s=String(DATA.journal).padStart(4,"0").slice(-4),w=r*0.29,h=r*0.5,x0=x-w*2-3,i,out='<rect x="'+f(x0-5)+'" y="'+f(y-h/2-5)+'" width="'+f(w*4+16)+'" height="'+f(h+10)+'" rx="5" fill="url(#brassA)"/><rect x="'+f(x0-2)+'" y="'+f(y-h/2-2)+'" width="'+f(w*4+10)+'" height="'+f(h+4)+'" rx="3" fill="#0a0f1f"/>';
+    for(i=0;i<4;i++){out+='<rect x="'+f(x0+i*(w+2))+'" y="'+f(y-h/2)+'" width="'+f(w)+'" height="'+f(h)+'" rx="2" fill="url(#drum)"/>'+txt(x0+i*(w+2)+w/2,y+1,s[i],27,"#f6efdc",MONO,' font-weight="500"')}
+    return out+txt(x,y+r*0.6,"PAGES",10,INK,MONO,' letter-spacing="2"')+txt(x,y-r*0.6,"JOURNAL",10,INK,MONO,' letter-spacing="2"')}}
+];
+
+/* ---------- build the face ---------- */
+var face=document.getElementById("face");
+var POS=[[500,500,212]];
+(function(){for(var i=1;i<=12;i++){var p=pol(500,500,362,i*30);POS.push([Math.round(p[0]*10)/10,Math.round(p[1]*10)/10,77])}})();
+function el(id){return document.getElementById(id)}
+
+function build(){
+  var s='<defs>'+
+   '<linearGradient id="brassA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbeeb8"/><stop offset=".25" stop-color="#e2c06a"/><stop offset=".55" stop-color="#a8822f"/><stop offset=".82" stop-color="#6d4f18"/><stop offset="1" stop-color="#c9a24b"/></linearGradient>'+
+   '<linearGradient id="brassB" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#f6e3a1"/><stop offset=".3" stop-color="#cfa955"/><stop offset=".7" stop-color="#7a5a1c"/><stop offset="1" stop-color="#4a3510"/></linearGradient>'+
+   '<radialGradient id="enamel" cx=".42" cy=".34" r=".8"><stop offset="0" stop-color="#fffbee"/><stop offset=".6" stop-color="#f4ebd2"/><stop offset="1" stop-color="#dccfa9"/></radialGradient>'+
+   '<radialGradient id="sky" cx=".4" cy=".32" r=".85"><stop offset="0" stop-color="#22408c"/><stop offset=".6" stop-color="#122258"/><stop offset="1" stop-color="#070f2b"/></radialGradient>'+
+   '<radialGradient id="moon" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="#fffdf2"/><stop offset=".7" stop-color="#ece6cf"/><stop offset="1" stop-color="#cfc8ad"/></radialGradient>'+
+   '<radialGradient id="vig" cx=".5" cy=".5" r=".5"><stop offset=".8" stop-color="#3a2a05" stop-opacity="0"/><stop offset="1" stop-color="#3a2a05" stop-opacity=".34"/></radialGradient>'+
+   '<radialGradient id="stone" cx=".5" cy=".38" r=".72"><stop offset="0" stop-color="#1d3566"/><stop offset=".55" stop-color="#0f1f47"/><stop offset="1" stop-color="#070f26"/></radialGradient>'+
+   '<linearGradient id="glass" x1=".12" y1="0" x2=".7" y2=".95"><stop offset="0" stop-color="#fff" stop-opacity=".34"/><stop offset=".3" stop-color="#fff" stop-opacity=".09"/><stop offset=".48" stop-color="#fff" stop-opacity="0"/><stop offset=".8" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".16"/></linearGradient>'+
+   '<radialGradient id="hub" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#fff6cf"/><stop offset=".45" stop-color="#c9a24b"/><stop offset="1" stop-color="#5e4414"/></radialGradient>'+
+   '<linearGradient id="blued" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6f9be6"/><stop offset=".45" stop-color="#2c50b8"/><stop offset="1" stop-color="#101f5c"/></linearGradient>'+
+   '<linearGradient id="redh" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e06a52"/><stop offset="1" stop-color="#8f2c1c"/></linearGradient>'+
+   '<linearGradient id="drum" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#05070f"/><stop offset=".3" stop-color="#232c46"/><stop offset=".5" stop-color="#2f3a5c"/><stop offset=".7" stop-color="#232c46"/><stop offset="1" stop-color="#05070f"/></linearGradient>'+
+   '<filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7"/></filter>'+
+   '<filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .5 -.12"/></filter>'+
+   '<clipPath id="disc"><circle cx="500" cy="500" r="486"/></clipPath>'+
+  '</defs>';
+  // the tower face: night-navy stone, brass rim
+  s+='<circle cx="500" cy="500" r="496" fill="url(#brassA)"/><circle cx="500" cy="500" r="489" fill="url(#brassB)"/><circle cx="500" cy="500" r="486" fill="url(#stone)"/>';
+  s+='<rect x="14" y="14" width="972" height="972" filter="url(#grain)" clip-path="url(#disc)" opacity=".5" pointer-events="none"/>';
+  s+='<circle cx="500" cy="500" r="478" fill="none" stroke="#c9a24b" stroke-opacity=".5" stroke-width="1.5"/><circle cx="500" cy="500" r="262" fill="none" stroke="#c9a24b" stroke-opacity=".4" stroke-width="1.5"/>';
+  var i,p,x,y,r,D;
+  for(i=0;i<12;i++){p=pol(500,500,262,i*30+15);s+='<circle cx="'+f(p[0])+'" cy="'+f(p[1])+'" r="7.5" fill="url(#brassA)"/><circle cx="'+f(p[0])+'" cy="'+f(p[1])+'" r="5" fill="#2c50b8"/><circle cx="'+f(p[0]-1.5)+'" cy="'+f(p[1]-1.8)+'" r="1.6" fill="#fff" opacity=".6"/>'}
+  // centre dial
+  s+=bezel(500,500,212,true)+ticks(500,500,203,60,9,2)+ticks(500,500,203,12,20,5.5);
+  s+='<circle cx="500" cy="500" r="118" fill="none" stroke="#2c50b8" stroke-width="2" opacity=".75"/><circle cx="500" cy="500" r="112" fill="none" stroke="#2c50b8" stroke-width=".8" opacity=".6"/>';
+  for(i=1;i<=12;i++){p=pol(500,500,154,i*30);s+=cut(p[0],p[1],ROM[i],34,SERIF,(i>3&&i<9)?i*30+180:i*30,"#1b2440")}
+  s+=cut(500,432,"ALDER HOUSE",15,MONO,null,"#6d4f18","rgba(255,255,255,.9)")+cut(500,572,"PORTARLINGTON",11.5,MONO,null,"#6d4f18","rgba(255,255,255,.9)");
+  // twelve small dials
+  for(i=1;i<=12;i++){x=POS[i][0];y=POS[i][1];r=POS[i][2];D=DIALS[i];
+    s+=bezel(x,y,r,false,D.sky?"url(#sky)":null)+(D.base?D.base(x,y,r):"");
+    p=pol(500,500,464,i*30);
+    var rot=(i>3&&i<9)?i*30+180:i*30, tr=' transform="rotate('+rot+' '+f(p[0])+' '+f(p[1])+')"';
+    s+=txt(p[0]+0.8,p[1]+1.2,ROM[i],15,"#000",SERIF,' font-weight="600" opacity=".7"'+tr)+txt(p[0],p[1],ROM[i],15,"#e2c06a",SERIF,' font-weight="600"'+tr);
+  }
+  s+='<g id="dyn"></g>';
+  // sweeping second hand on the centre dial, with its shadow
+  s+='<g pointer-events="none"><g id="secS" opacity=".26"><path d="M-1.6 46 L1.6 46 L1 -186 L-1 -186Z" fill="#000"/><circle r="9" cy="34" fill="#000"/></g>'+
+     '<g id="sec"><path d="M-1.6 46 L1.6 46 L1 -186 L-1 -186Z" fill="url(#redh)"/><circle r="9" cy="34" fill="none" stroke="#b8432f" stroke-width="3"/></g>'+
+     '<circle cx="502" cy="503.5" r="13" fill="#000" opacity=".3"/><circle cx="500" cy="500" r="13" fill="url(#hub)"/><circle cx="500" cy="500" r="4" fill="#5e4414"/></g>';
+  // glass over everything, then the selection ring and the tap targets
+  for(i=0;i<=12;i++)s+=glass(POS[i][0],POS[i][1],POS[i][2]);
+  s+='<circle id="selring" fill="none" stroke="#9db9e8" stroke-width="5" pointer-events="none" opacity=".95"/>';
+  for(i=0;i<=12;i++)s+='<circle class="hit" data-i="'+i+'" tabindex="0" role="button" aria-label="'+(i?"Dial "+ROM[i]+": ":"")+DIALS[i].name+'" cx="'+POS[i][0]+'" cy="'+POS[i][1]+'" r="'+(POS[i][2]+(i?10:12))+'"/>';
+  face.innerHTML=s;
+}
+
+/* ---------- per-second redraw ---------- */
+var lastSel=-1,lastText="";
+function render(){
+  var S=state(Date.now()),s="",i,D;
+  // centre hands (hour and minute; the second hand sweeps on its own)
+  s+=hand(500,500,118,(S.pt.h%12+S.pt.mi/60+S.pt.s/3600)*30,17,BLUE,0.22)+hand(500,500,178,(S.pt.mi+S.pt.s/60)*6,11,BLUE,0.2);
+  for(i=1;i<=12;i++){D=DIALS[i];if(D.dyn)s+=D.dyn(POS[i][0],POS[i][1],POS[i][2],S)}
+  el("dyn").innerHTML=s;
+  var ring=el("selring");ring.setAttribute("cx",POS[sel][0]);ring.setAttribute("cy",POS[sel][1]);ring.setAttribute("r",POS[sel][2]+(sel?11:21));
+  D=DIALS[sel];
+  el("pRead").textContent=D.read(S);
+  var t=D.text(S);
+  if(lastSel!==sel||lastText!==t){
+    el("pNum").textContent=sel?"Dial "+ROM[sel]:"Centre";
+    el("pTitle").textContent=D.name; el("pText").textContent=t;
+    if(lastSel!==sel){el("pExtra").innerHTML=D.wind?'<button id="windBtn" type="button">Wind it</button>':"";if(D.wind)el("windBtn").onclick=wind;el("pText").scrollTop=0}
+    lastSel=sel;lastText=t;
+  }
+  if(reduce)setSecond(S.pt.s*6);
+}
+function setSecond(a){
+  el("sec").setAttribute("transform","translate(500 500) rotate("+a.toFixed(2)+")");
+  el("secS").setAttribute("transform","translate(503 505) rotate("+a.toFixed(2)+")");
+}
+function sweep(){
+  if(!document.hidden){var d=new Date();setSecond((d.getSeconds()+d.getMilliseconds()/1000)*6)}
+  requestAnimationFrame(sweep);
+}
+function wind(){
+  if(winding)return;winding=true;
+  var t0=performance.now(),target=570;                 // nine and a half hours, in minutes
+  windMsg=Math.min(windMsg+1,WIND.length-1);
+  if(windMsg===WIND.length-1&&Math.random()<0.5)windMsg=1+Math.floor(Math.random()*3);
+  (function step(t){
+    var k=(t-t0)/2600,u;
+    if(k<0.45)windOff=target*(k/0.45);
+    else if(k<0.6)windOff=target;
+    else if(k<1){u=(k-0.6)/0.4;windOff=target*(1-u*u*(3-2*u))}
+    else{windOff=0;winding=false;render();return}
+    render();requestAnimationFrame(step);
+  })(t0);
+}
+function pick(e){
+  var g=e.target.closest?e.target.closest("[data-i]"):null;if(!g)return;
+  var i=+g.getAttribute("data-i");
+  if(i===sel&&DIALS[i].wind){wind();return}
+  sel=i;render();
+}
+face.addEventListener("click",pick);
+face.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();pick(e)}});
+
+/* ---------- the data file: journal pages and proposals ---------- */
+function load(){
+  fetch("alder-clock.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){
+    if(!j)return;
+    if(typeof j.journal==="number")DATA.journal=j.journal;
+    if(typeof j.journalAsOf==="string")DATA.journalAsOf=j.journalAsOf;
+    if(typeof j.proposals==="number")DATA.proposals=j.proposals;
+    if(typeof j.proposalsBeforeYes==="number")DATA.proposalsBeforeYes=j.proposalsBeforeYes;
+    render();
+  }).catch(function(){});
+}
+
+build();render();load();
+setInterval(function(){if(!winding)render()},1000);
+setInterval(load,30*60000);
+document.addEventListener("visibilitychange",function(){if(!document.hidden){render();load()}});
+if(reduce)setSecond(new Date().getSeconds()*6);else requestAnimationFrame(sweep);
+})();
+</script>
+</body>
+</html>
