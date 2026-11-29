@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Tackle</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #191919; overflow: hidden; }
+  #stage { position: relative; width: 100%; height: 100%; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .sp { position: absolute; bottom: 0; left: 0; background-repeat: no-repeat; will-change: transform, background-position; image-rendering: auto; }
+  #kay { background-image: url(cabinet/chibi/kay-run-sheet.png); }
+  #dax { background-image: url(cabinet/chibi/dax-brace-sheet.png); }
+  #hug { background-image: url(cabinet/chibi/hug-sheet.png); }
+  .fade { transition: opacity .6s ease; }
+  .heart { position: absolute; bottom: 0; left: 0; pointer-events: none; line-height: 1; will-change: transform, opacity;
+           animation: rise var(--d) ease-out forwards; }
+  @keyframes rise {
+    0%   { transform: translate(var(--x0), var(--y0)) scale(.3) rotate(var(--r0)); opacity: 0; }
+    15%  { opacity: 1; }
+    100% { transform: translate(var(--x1), var(--y1)) scale(1) rotate(var(--r1)); opacity: 0; }
+  }
+</style>
+</head>
+<body>
+<div id="stage" title="again">
+  <div id="dax" class="sp fade"></div>
+  <div id="kay" class="sp"></div>
+  <div id="hug" class="sp fade"></div>
+</div>
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  var kay = document.getElementById('kay'), dax = document.getElementById('dax'), hug = document.getElementById('hug');
+  var KAY_N = 12, DAX_N = 12, HUG_N = 16;
+  var S, KS, W, daxX, hugX, contactX;
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function layout() {
+    W = stage.clientWidth;
+    var H = stage.clientHeight;
+    S = Math.max(70, Math.min(H * 0.84, 190));          // size of a sprite frame on screen
+    KS = S * 0.8;                                 // she is the smaller of the two
+    [[dax, S, DAX_N], [hug, S, HUG_N], [kay, KS, KAY_N]].forEach(function (a) {
+      a[0].style.width = a[1] + 'px'; a[0].style.height = a[1] + 'px';
+      a[0].style.backgroundSize = (a[1] * a[2]) + 'px ' + a[1] + 'px';
+    });
+    daxX = Math.max(W * 0.5, W - S * 1.25);       // he stands near the right-hand end
+    hugX = daxX - S * 0.16;                       // in the hug sheet he stands right of centre
+    contactX = hugX - KS * 0.06;                  // where her run frame meets the first hug frame
+    dax.style.transform = 'translateX(' + daxX + 'px)';
+    hug.style.transform = 'translateX(' + hugX + 'px)';
+  }
+  function frame(el, size, i) { el.style.backgroundPosition = (-i * size) + 'px 0'; }
+
+  var hearts = ['#e23b4e', '#ff6b8b', '#ff9fb5', '#c81e3a', '#2f5fc4'];
+  function heart(big) {
+    var h = document.createElement('div');
+    h.className = 'heart'; h.textContent = '♥';
+    var size = (big ? 14 : 9) + Math.random() * (big ? 16 : 10);
+    h.style.fontSize = size + 'px';
+    h.style.color = hearts[Math.floor(Math.random() * (Math.random() < 0.12 ? 5 : 4))];
+    var cx = hugX + S * 0.5, x0 = cx + (Math.random() - 0.5) * S * 0.5;
+    var spread = big ? S * 1.5 : S * 0.7;
+    h.style.setProperty('--x0', x0 + 'px');
+    h.style.setProperty('--y0', (-S * (0.45 + Math.random() * 0.3)) + 'px');
+    h.style.setProperty('--x1', (x0 + (Math.random() - 0.5) * spread) + 'px');
+    h.style.setProperty('--y1', (-S * (0.95 + Math.random() * 0.5)) + 'px');
+    h.style.setProperty('--r0', ((Math.random() - 0.5) * 40) + 'deg');
+    h.style.setProperty('--r1', ((Math.random() - 0.5) * 50) + 'deg');
+    h.style.setProperty('--d', (1.1 + Math.random() * 1.3) + 's');
+    stage.appendChild(h);
+    setTimeout(function () { h.remove(); }, 2600);
+  }
+
+  // phases: wait -> run -> hug -> rest -> (fade) -> wait
+  var phase, t0, kx, last, lastHeart, runId = 0;
+  function start() {
+    runId++;
+    [].slice.call(stage.querySelectorAll('.heart')).forEach(function (h) { h.remove(); });
+    layout();
+    phase = 'wait'; t0 = performance.now(); last = t0; lastHeart = 0;
+    kx = -KS * 1.1;
+    kay.style.opacity = 0; hug.style.opacity = 0; dax.style.opacity = 1;
+    frame(dax, S, 0);
+    if (reduce) { dax.style.opacity = 0; hug.style.opacity = 1; frame(hug, S, 12); return; }
+    var id = runId;
+    requestAnimationFrame(function tick(now) {
+      if (id !== runId) return;
+      var dt = Math.min(60, now - last) / 1000; last = now;
+      var t = (now - t0) / 1000;
+      if (phase === 'wait') {
+        frame(dax, S, Math.floor(t / 0.5) % 2);            // hands in pockets, shifting his weight
+        if (t > 1.6) { phase = 'run'; t0 = now; kay.style.opacity = 1; }
+      } else if (phase === 'run') {
+        var speed = Math.max(170, W / 3.4);                 // she covers the page in about three and a half seconds
+        kx += speed * dt;
+        frame(kay, KS, Math.floor(t / 0.075) % KAY_N);
+        kay.style.transform = 'translateX(' + kx + 'px)';
+        var left = (contactX - kx) / speed;                 // seconds until impact
+        var f = left > 1.0 ? Math.floor(t / 0.5) % 2
+              : left > 0.45 ? 2 + Math.min(2, Math.floor((1.0 - left) / 0.18))
+              : Math.min(11, 5 + Math.floor((0.45 - left) / 0.09));
+        if (f > 8 && left <= 0) f = 8 + Math.floor(t / 0.11) % 4;
+        frame(dax, S, f);
+        if (kx >= contactX) {
+          phase = 'hug'; t0 = now;
+          kay.style.opacity = 0;
+          dax.classList.remove('fade'); hug.classList.remove('fade');
+          dax.style.opacity = 0; hug.style.opacity = 1;
+          void hug.offsetWidth; dax.classList.add('fade'); hug.classList.add('fade');
+          for (var i = 0; i < 34; i++) setTimeout(heart, i * 30, true);
+        }
+      } else if (phase === 'hug') {
+        var i2 = 1 + Math.floor(t / 0.11);
+        if (i2 > 15) i2 = 8 + ((i2 - 16) % 8);              // then they just sway
+        frame(hug, S, i2);
+        if (now - lastHeart > 170) { heart(Math.random() < 0.3); lastHeart = now; }
+        if (t > 9) { phase = 'rest'; t0 = now; }
+      } else if (phase === 'rest') {
+        frame(hug, S, 8 + Math.floor(t / 0.16) % 8);
+        if (now - lastHeart > 900) { heart(false); lastHeart = now; }
+        if (t > 14) { phase = 'out'; t0 = now; hug.style.opacity = 0; frame(dax, S, 0); dax.style.opacity = 1; }
+      } else if (phase === 'out') {
+        frame(hug, S, 8 + Math.floor(t / 0.16) % 8);
+        if (t > 0.8) { start(); return; }
+      }
+      requestAnimationFrame(tick);
+    });
+  }
+
+  stage.addEventListener('click', start);
+  var rz; window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(start, 200); });
+  var imgs = ['kay-run', 'dax-brace', 'hug'], n = 0;
+  imgs.forEach(function (name) {
+    var im = new Image();
+    im.onload = im.onerror = function () { if (++n === imgs.length) start(); };
+    im.src = 'cabinet/chibi/' + name + '-sheet.png';
+  });
+})();
+</script>
+</body>
+</html>
