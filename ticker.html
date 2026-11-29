@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Alder House Exchange</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Special+Elite&display=swap" rel="stylesheet">
+<style>
+/* The Alder House Exchange: a length of paper ticker tape running between two brass
+   plates. Items come from ticker.json (rewritten weekly). Tap or hover to hold the tape. */
+:root{--bg:#191919;--paper:#f3ead0;--ink:#2e2110;--up:#2c6a3c;--down:#a5392a;--flat:#1f3a93;--brass:#c9a24b}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);overflow:hidden}
+body{display:flex;align-items:center;font-family:"Special Elite","Courier New",monospace;color:var(--ink)}
+.rig{position:relative;width:100%;height:min(100%,58px);min-height:40px;display:flex;align-items:stretch}
+.plate{flex:0 0 auto;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1px;padding:0 12px;z-index:2;
+  background:linear-gradient(135deg,#f6e3a1 0%,#d4af5a 38%,#8f6b23 100%);color:#2c1f07;border-radius:5px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 0 rgba(60,40,5,.4),0 2px 6px rgba(0,0,0,.55)}
+.plate b{font-weight:400;font-size:15px;letter-spacing:.14em;line-height:1}
+.plate span{font-size:9px;letter-spacing:.12em;line-height:1;opacity:.85;white-space:nowrap}
+.plate.end{padding:0 9px}
+.window{position:relative;flex:1 1 auto;min-width:0;overflow:hidden;margin:5px -4px;
+  background:linear-gradient(180deg,#fbf4de 0%,var(--paper) 45%,#e2d5b0 100%);
+  box-shadow:inset 0 2px 3px rgba(90,60,10,.28),inset 0 -2px 3px rgba(90,60,10,.22)}
+.window::before,.window::after{content:"";position:absolute;top:0;bottom:0;width:34px;z-index:1;pointer-events:none}
+.window::before{left:0;background:linear-gradient(90deg,rgba(60,40,10,.38),transparent)}
+.window::after{right:0;background:linear-gradient(270deg,rgba(60,40,10,.38),transparent)}
+.tape{position:absolute;top:0;bottom:0;left:0;display:flex;align-items:center;white-space:nowrap;will-change:transform;font-size:16px}
+.tape.run{animation:roll linear infinite}
+.window:hover .tape,.tape.held{animation-play-state:paused}
+@keyframes roll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.item{display:inline-flex;align-items:baseline;gap:7px;padding:0 4px}
+.sym{letter-spacing:.06em}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--flat)}
+.txt{opacity:.9}
+.dot{display:inline-block;width:5px;height:5px;margin:0 16px;background:var(--brass);transform:rotate(45deg);align-self:center;box-shadow:0 0 0 1px rgba(60,40,5,.35)}
+@media (max-width:480px){.plate span{display:none}.plate{padding:0 9px}.tape{font-size:15px}}
+@media (prefers-reduced-motion:reduce){.window{overflow-x:auto}.tape{position:static;height:100%}.tape.run{animation:none}}
+</style>
+</head>
+<body>
+<div class="rig" role="marquee" aria-label="The Alder House Exchange: this week's ticker tape">
+  <div class="plate"><b>A.H.X</b><span id="wk">THIS WEEK</span></div>
+  <div class="window" id="win"><div class="tape" id="tape"></div></div>
+  <div class="plate end" aria-hidden="true"><b>&#9670;</b></div>
+</div>
+<script>
+(function(){
+"use strict";
+var FALLBACK={week:"This week",items:[{s:"DUCHESS",d:"up",v:"+1",t:"still the best thing in the house"},{t:"The tape is waiting on Monday's bulletin."},{s:"DAX",d:"flat",v:"HOLD",t:"correct, as usual"}]};
+var ARROW={up:"▲",down:"▼",flat:"◆"};
+var tape=document.getElementById("tape"),win=document.getElementById("win");
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function one(it){
+  var h='<span class="item">';
+  if(it.s){var d=ARROW[it.d]?it.d:"flat";h+='<span class="sym">'+esc(it.s)+'</span><span class="'+d+'">'+ARROW[d]+(it.v?" "+esc(it.v):"")+'</span>'}
+  if(it.t)h+='<span class="txt">'+esc(it.t)+'</span>';
+  return h+'</span><span class="dot"></span>';
+}
+function draw(data){
+  var items=(data&&data.items&&data.items.length)?data.items:FALLBACK.items;
+  document.getElementById("wk").textContent=String((data&&data.week)||FALLBACK.week).toUpperCase();
+  var run=items.map(one).join("");
+  tape.classList.remove("run");tape.innerHTML=run;
+  // repeat the run until it is wider than the window, then double it so the loop is seamless
+  var w=tape.scrollWidth||1,need=Math.max(1,Math.ceil(win.clientWidth/w)),block="";
+  for(var i=0;i<need;i++)block+=run;
+  tape.innerHTML=block+block;
+  var half=tape.scrollWidth/2;
+  tape.style.animationDuration=Math.max(12,half/55)+"s";   // about 55 pixels a second
+  void tape.offsetWidth;tape.classList.add("run");
+}
+var last=FALLBACK;
+function load(){
+  fetch("ticker.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(j&&j.items){last=j;draw(j)}}).catch(function(){});
+}
+win.addEventListener("click",function(){tape.classList.toggle("held")});
+var rt;window.addEventListener("resize",function(){clearTimeout(rt);rt=setTimeout(function(){draw(last)},200)});
+draw(FALLBACK);load();setInterval(load,30*60000);
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){draw(last)});
+})();
+</script>
+</body>
+</html>
