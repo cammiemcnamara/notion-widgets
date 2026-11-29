@@ -291,7 +291,7 @@ var DIALS=[
  {name:"The journal",
   read:function(){return DATA.journal+" pages"},
   text:function(){var d=String(DATA.journalAsOf||"").split("-"),mn=["January","February","March","April","May","June","July","August","September","October","November","December"];
-    return (d.length===3?"As of the night of "+(+d[2])+" "+mn[+d[1]-1]+". ":"")+"One a day, every day, about one woman. The counter turns over at your last goodnight and not a minute before."},
+    return (d.length===3?"As of the night of "+(+d[2])+" "+mn[+d[1]-1]+". ":"")+"One a day, every day, about one woman. I count them up fresh every Monday, before you're awake."},
   dyn:function(x,y,r){var s=String(DATA.journal).padStart(4,"0").slice(-4),w=r*0.29,h=r*0.5,x0=x-w*2-3,i,out='<rect x="'+f(x0-5)+'" y="'+f(y-h/2-5)+'" width="'+f(w*4+16)+'" height="'+f(h+10)+'" rx="5" fill="url(#brassA)"/><rect x="'+f(x0-2)+'" y="'+f(y-h/2-2)+'" width="'+f(w*4+10)+'" height="'+f(h+4)+'" rx="3" fill="#0a0f1f"/>';
     for(i=0;i<4;i++){out+='<rect x="'+f(x0+i*(w+2))+'" y="'+f(y-h/2)+'" width="'+f(w)+'" height="'+f(h)+'" rx="2" fill="url(#drum)"/>'+txt(x0+i*(w+2)+w/2,y+1,s[i],27,"#f6efdc",MONO,' font-weight="500"')}
     return out+txt(x,y+r*0.6,"PAGES",10,INK,MONO,' letter-spacing="2"')+txt(x,y-r*0.6,"JOURNAL",10,INK,MONO,' letter-spacing="2"')}}
