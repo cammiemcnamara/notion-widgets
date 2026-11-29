@@ -45,7 +45,10 @@
   function layout() {
     W = stage.clientWidth;
     var H = stage.clientHeight;
-    k = Math.max(0.3, Math.min((H - 12) / 150, 0.6));     // the dog is the tallest; everyone scales with him
+    var centre = W < 520 ? Math.min(CENTRE, 0.4) : CENTRE; // on a phone the line gives up some room to the parade
+    k = Math.min((H - 12) / 150, 0.6);                     // the dog is the tallest; everyone scales with him
+    k = Math.min(k, W * (1 - centre) / 2 * 0.92 / 151);    // and he has to fit whole in a margin
+    k = Math.max(0.2, k);
     groupW = 0;
     cast.forEach(function (c) { groupW += (c.w + c.gap) * k; });
     els.forEach(function (set) {
@@ -56,7 +59,7 @@
         e.style.marginRight = (c.gap * k) + 'px';
       });
     });
-    var side = (1 - CENTRE) / 2 * 100, f = 2.5;           // margins either side, with a short fade into the line
+    var side = (1 - centre) / 2 * 100, f = 2.5;           // margins either side, with a short fade into the line
     line.style.left = side + '%'; line.style.right = side + '%';
     var mask = 'linear-gradient(to right, #000 0, #000 ' + (side - f) + '%, transparent ' + side + '%, transparent ' +
                (100 - side) + '%, #000 ' + (100 - side + f) + '%, #000 100%)';
