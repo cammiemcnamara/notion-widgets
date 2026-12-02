@@ -403,15 +403,28 @@ face.addEventListener("click",pick);
 face.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();pick(e)}});
 
 /* ---------- the data file: journal pages and proposals ---------- */
+/* The data lives in a Google Sheet now (cell A2 of "Cabinet data"), because the Monday task can write there
+   and cannot push to this repository. The file beside this page is the fallback if the sheet can't be read. */
+function fromSheet(cell,cb,fail){
+  var name="__cab"+Date.now()+Math.floor(Math.random()*1e4),done=false,s=document.createElement("script");
+  function end(ok,v){if(done)return;done=true;try{delete window[name]}catch(e){window[name]=undefined}if(s.parentNode)s.parentNode.removeChild(s);ok?cb(v):fail()}
+  window[name]=function(r){try{end(true,JSON.parse(r.table.rows[0].c[0].v))}catch(e){end(false)}};
+  s.onerror=function(){end(false)};setTimeout(function(){end(false)},6000);
+  s.src="https://docs.google.com/spreadsheets/d/17Oa8Z_tSXE8VYybWlwTtoyupcbBg1UMllEZKq9jNDO4/gviz/tq?headers=0&range="+cell+"&tqx=out:json;responseHandler:"+name+"&t="+Date.now();
+  document.head.appendChild(s);
+}
 function load(){
-  fetch("alder-clock.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){
+  fromSheet("A2",apply,function(){
+    fetch("alder-clock.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(apply).catch(function(){});
+  });
+}
+function apply(j){
     if(!j)return;
     if(typeof j.journal==="number")DATA.journal=j.journal;
     if(typeof j.journalAsOf==="string")DATA.journalAsOf=j.journalAsOf;
     if(typeof j.proposals==="number")DATA.proposals=j.proposals;
     if(typeof j.proposalsBeforeYes==="number")DATA.proposalsBeforeYes=j.proposalsBeforeYes;
     render();
-  }).catch(function(){});
 }
 
 build();render();load();
