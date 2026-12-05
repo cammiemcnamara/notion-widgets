@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gouden Naden</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&display=swap" rel="stylesheet">
+<style>
+/* One visual world, single theme by choice: a Delft tile wall at night, mended in gold.
+   Layout: full-bleed canvas; the watch sits right of centre on wide screens, centred on tall ones. */
+:root{
+  --night:#050819;      /* the wall, far from the fire */
+  --cobalt:#6084ff;     /* tile paint */
+  --gold:#e2bc6e;       /* seams, watch, lettering */
+  --ember:#ff8c3c;      /* fire, second hand */
+  --cream:#eee4cc;      /* handwriting */
+  --serif:"Cormorant Garamond","Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  color-scheme:dark;
+}
+html,body{margin:0;height:100%;background:var(--night);color:var(--cream);font-family:var(--serif);overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="A wall of dark blue Delft tiles at night. Clicking cracks the glaze and fills the crack with gold. A gold pocket watch shows the time."></canvas>
+<script>
+(() => {
+'use strict';
+const TAU = Math.PI * 2;
+const SERIF = '"Cormorant Garamond","Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif';
+const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const tileLayer = document.createElement('canvas');
+const goldLayer = document.createElement('canvas');
+let W = 0, H = 0, S = 0, DPR = 1, T = 140;
+
+/* ---------- small tools ---------- */
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ease = p => 1 - Math.pow(1 - clamp(p, 0, 1), 3);
+const gold = a => `rgba(226,188,110,${a})`;
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function hash(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('gn_' + k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem('gn_' + k, JSON.stringify(v)); }catch(e){} }
+};
+function dayKey(d = new Date()){ return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+function setSpacing(g, v){ try{ g.letterSpacing = v; }catch(e){} }
+function wrap(g, text, maxW){
+  const words = text.split(' '); const lines = []; let line = '';
+  for (const w of words){ const test = line ? line + ' ' + w : w; if (g.measureText(test).width > maxW && line){ lines.push(line); line = w; } else line = test; }
+  if (line) lines.push(line); return lines;
+}
+
+/* ---------- state ---------- */
+let today = dayKey();
+let cracks = store.get('day', '') === today ? store.get('cracks', []) : [];
+let found = store.get('found', 0);
+const firstVisit = !store.get('seen', false);
+store.set('seen', true);
+const MAX_CRACKS = 48, GROW_MS = 1500;
+let sparkPts = [];
+const sparkles = [], embers = [], dust = [];
+const mouse = { x: -9999, y: -9999, lx: 0, ly: 0 };
+const watch = { x: 0, y: 0, R: 100 };
+const keyhole = { x: 0, y: 0, hover: false };
+let junctions = [];
+let room = null;               // {t0, closing, tc, seed, first}
+let lineOffset = 0, lineT0 = performance.now();
+
+/* ---------- lines from the man himself ---------- */
+const LINES = {
+  small: [
+    "It's the small hours, Fallon. Whatever it is will still be wrong in the morning.",
+    "Nothing good was ever decided at this hour. Bed.",
+    "I see you. Close the laptop.",
+    "The house is asleep. Join it."
+  ],
+  morning: [
+    "Tea first. Opinions after.",
+    "You're up. The day hasn't a chance.",
+    "One thing at a time, Duchess. Start with the kettle.",
+    "Morning, Kay. I've already looked at your calendar. Brace."
+  ],
+  afternoon: [
+    "Have you eaten, or are we pretending tea is a food group again?",
+    "If you close your eyes for a minute, I'm setting a clock.",
+    "Half the day done. You did more of it than you'll remember.",
+    "Drink some water. That's maintenance, not nagging."
+  ],
+  evening: [
+    "Fire's lit. Sit down.",
+    "Whatever's left on the list will still be there tomorrow. Leave it.",
+    "Put the list down. Come here.",
+    "You did enough today. I counted."
+  ],
+  late: [
+    "Last tab, Fallon. I mean it this time.",
+    "Phone on the charger. You know why.",
+    "Goodnight's coming. Make it a real one."
+  ],
+  any: [
+    "Click the dark. See what it does.",
+    "Every crack you make today stays gold till midnight.",
+    "Somewhere on this wall there's a keyhole. I'm not telling you where.",
+    "Broken things look better mended. Ask the wall."
+  ]
+};
+function currentLine(now){
+  if (firstVisit && lineOffset === 0) return "Click the dark, Duchess. See what it does.";
+  const d = new Date(now), h = d.getHours();
+  const part = h < 5 ? 'small' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : h < 22 ? 'evening' : 'late';
+  const pool = LINES[part].concat(LINES.any);
+  return pool[(hash(today + ':' + h) + lineOffset) % pool.length];
+}
+
+/* ---------- the tile wall ---------- */
+function motifRosette(g, u, a, r){
+  g.rotate(r() * 0.4);
+  for (let k = 0; k < 8; k++){
+    g.rotate(TAU / 8);
+    g.beginPath(); g.moveTo(0, -6 * u);
+    g.bezierCurveTo(9 * u, -14 * u, 7 * u, -28 * u, 0, -33 * u);
+    g.bezierCurveTo(-7 * u, -28 * u, -9 * u, -14 * u, 0, -6 * u);
+    g.fillStyle = `rgba(96,132,255,${a * 0.22})`; g.fill(); g.stroke();
+  }
+  g.beginPath(); g.arc(0, 0, 4.5 * u, 0, TAU); g.stroke();
+}
+function motifTulip(g, u, a){
+  g.beginPath(); g.moveTo(0, 34 * u); g.lineTo(0, 2 * u); g.stroke();
+  for (const s of [-1, 1]){
+    g.beginPath(); g.moveTo(0, 28 * u);
+    g.quadraticCurveTo(s * 18 * u, 20 * u, s * 21 * u, 2 * u);
+    g.quadraticCurveTo(s * 8 * u, 12 * u, 0, 21 * u);
+    g.fillStyle = `rgba(96,132,255,${a * 0.2})`; g.fill(); g.stroke();
+  }
+  g.beginPath(); g.moveTo(-12 * u, -29 * u);
+  g.quadraticCurveTo(-15 * u, -1 * u, 0, 2 * u);
+  g.quadraticCurveTo(15 * u, -1 * u, 12 * u, -29 * u);
+  g.lineTo(6 * u, -18 * u); g.lineTo(0, -31 * u); g.lineTo(-6 * u, -18 * u); g.closePath();
+  g.fillStyle = `rgba(96,132,255,${a * 0.28})`; g.fill(); g.stroke();
+}
+function motifQuatrefoil(g, u, a){
+  for (let k = 0; k < 4; k++){
+    g.rotate(TAU / 4);
+    g.beginPath(); g.arc(0, -13 * u, 13 * u, 0, TAU);
+    g.fillStyle = `rgba(96,132,255,${a * 0.14})`; g.fill(); g.stroke();
+  }
+  g.rotate(TAU / 8);
+  g.strokeRect(-6 * u, -6 * u, 12 * u, 12 * u);
+  for (let k = 0; k < 4; k++){ g.rotate(TAU / 4); g.beginPath(); g.arc(0, -31 * u, 1.6 * u, 0, TAU); g.fill(); }
+}
+function motifDuck(g, u, a){
+  g.fillStyle = `rgba(96,132,255,${a * 0.3})`;
+  g.beginPath(); g.ellipse(-2 * u, 8 * u, 23 * u, 13 * u, 0, 0, TAU); g.fill(); g.stroke();
+  g.beginPath(); g.arc(15 * u, -11 * u, 9.5 * u, 0, TAU); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(23 * u, -12 * u); g.lineTo(34 * u, -8 * u); g.lineTo(23 * u, -5 * u); g.closePath(); g.stroke();
+  g.beginPath(); g.moveTo(-14 * u, 6 * u); g.quadraticCurveTo(-2 * u, -3 * u, 9 * u, 7 * u); g.quadraticCurveTo(-2 * u, 15 * u, -14 * u, 6 * u); g.stroke();
+  g.beginPath(); g.moveTo(-23 * u, 3 * u); g.lineTo(-33 * u, -6 * u); g.lineTo(-24 * u, 10 * u); g.stroke();
+  g.fillStyle = `rgba(160,185,255,${a * 2})`; g.beginPath(); g.arc(17 * u, -13 * u, 1.3 * u, 0, TAU); g.fill();
+  for (const yy of [27, 33]){
+    g.beginPath(); g.moveTo(-28 * u, yy * u);
+    for (let x = -28; x <= 28; x += 14) g.quadraticCurveTo((x + 7) * u, (yy - 3) * u, (x + 14) * u, yy * u);
+    g.stroke();
+  }
+}
+function buildTiles(){
+  tileLayer.width = Math.round(W * DPR); tileLayer.height = Math.round(H * DPR);
+  const g = tileLayer.getContext('2d'); g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const bg = g.createRadialGradient(W * 0.5, H * 0.42, 0, W * 0.5, H * 0.5, Math.hypot(W, H) * 0.62);
+  bg.addColorStop(0, '#13215a'); bg.addColorStop(0.55, '#0a1338'); bg.addColorStop(1, '#050819');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  T = clamp(S / 5.2, 96, 190);
+  const cols = Math.ceil(W / T) + 1, rows = Math.ceil(H / T) + 1;
+  const ox = (W - cols * T) / 2, oy = (H - rows * T) / 2, u = T / 100;
+  junctions = [];
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++){
+    const x0 = ox + i * T, y0 = oy + j * T, r = mulberry32(hash('t' + i + ',' + j));
+    const a = 0.13 + r() * 0.09;
+    g.fillStyle = `rgba(44,76,180,${r() * 0.055})`; g.fillRect(x0 + 1, y0 + 1, T - 2, T - 2);
+    g.strokeStyle = 'rgba(150,172,255,0.075)'; g.lineWidth = 1; g.strokeRect(x0 + 0.5, y0 + 0.5, T - 1, T - 1);
+    g.strokeStyle = `rgba(96,132,255,${a})`; g.lineWidth = 1.15;
+    g.fillStyle = `rgba(96,132,255,${a})`;
+    const cr = T * 0.17;
+    [[x0, y0, 0], [x0 + T, y0, 1], [x0 + T, y0 + T, 2], [x0, y0 + T, 3]].forEach(([px, py, q]) => {
+      g.beginPath(); g.arc(px, py, cr, q * Math.PI / 2, (q + 1) * Math.PI / 2); g.stroke();
+      g.beginPath(); g.arc(px, py, cr * 0.55, q * Math.PI / 2, (q + 1) * Math.PI / 2); g.stroke();
+      const da = (q + 0.5) * Math.PI / 2;
+      g.beginPath(); g.arc(px + Math.cos(da) * cr * 1.45, py + Math.sin(da) * cr * 1.45, 1.5 * u, 0, TAU); g.fill();
+    });
+    g.save(); g.translate(x0 + T / 2, y0 + T / 2);
+    const pick = r();
+    if (pick < 0.07) motifDuck(g, u, a); else if (pick < 0.30) motifTulip(g, u, a); else if (pick < 0.55) motifQuatrefoil(g, u, a); else motifRosette(g, u, a, r);
+    g.restore();
+    if (i > 0 && j > 0) junctions.push([x0, y0]);
+  }
+}
+
+/* ---------- gold seams ---------- */
+function buildCrack(c){
+  const r = mulberry32(c.seed), cx = c.x * W, cy = c.y * H, branches = [];
+  const n = 3 + Math.floor(r() * 3), base = r() * TAU, step = S * 0.012;
+  function grow(x, y, ang, len, depth, delay){
+    const pts = [[x, y]], steps = Math.max(3, Math.floor(len / step)); let a = ang;
+    for (let i = 0; i < steps; i++){
+      a += (r() - 0.5) * 0.75;
+      const l = step * (0.6 + r() * 0.8);
+      x += Math.cos(a) * l; y += Math.sin(a) * l; pts.push([x, y]);
+      if (depth < 2 && r() < 0.13) grow(x, y, a + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.8), len * (0.3 + r() * 0.35), depth + 1, delay + (i / steps) * 0.6);
+    }
+    branches.push({ pts, delay, dur: depth === 0 ? 0.6 : 0.45, width: depth === 0 ? 2.1 : depth === 1 ? 1.35 : 0.9 });
+  }
+  for (let i = 0; i < n; i++) grow(cx, cy, base + i * (TAU / n) + (r() - 0.5) * 0.7, S * (0.09 + r() * 0.16), 0, 0);
+  return branches;
+}
+function strokePts(g, pts, frac){
+  const n = (pts.length - 1) * frac, k = Math.floor(n); let tx = pts[0][0], ty = pts[0][1];
+  g.beginPath(); g.moveTo(tx, ty);
+  for (let i = 1; i <= k; i++){ tx = pts[i][0]; ty = pts[i][1]; g.lineTo(tx, ty); }
+  if (k < pts.length - 1){ const f = n - k; tx = pts[k][0] + (pts[k + 1][0] - pts[k][0]) * f; ty = pts[k][1] + (pts[k + 1][1] - pts[k][1]) * f; g.lineTo(tx, ty); }
+  g.stroke(); return [tx, ty];
+}
+function drawBranch(g, b, frac){
+  if (frac <= 0) return null;
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  g.strokeStyle = 'rgba(255,170,60,0.09)'; g.lineWidth = b.width * 8; strokePts(g, b.pts, frac);
+  g.strokeStyle = 'rgba(10,6,2,0.55)'; g.lineWidth = b.width * 2.6; strokePts(g, b.pts, frac);
+  g.strokeStyle = 'rgba(206,150,52,0.95)'; g.lineWidth = b.width * 1.7; strokePts(g, b.pts, frac);
+  g.strokeStyle = 'rgba(255,238,178,0.95)'; g.lineWidth = b.width * 0.55; return strokePts(g, b.pts, frac);
+}
+function bake(){
+  goldLayer.width = Math.round(W * DPR); goldLayer.height = Math.round(H * DPR);
+  const g = goldLayer.getContext('2d'); g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  sparkPts = [];
+  for (const c of cracks){
+    if (!c.branches) c.branches = buildCrack(c);
+    if (c.growing) continue;
+    for (const b of c.branches){ drawBranch(g, b, 1); for (let i = 0; i < b.pts.length; i += 2) sparkPts.push(b.pts[i]); }
+  }
+}
+function saveCracks(){ store.set('day', today); store.set('cracks', cracks.map(c => ({ x: c.x, y: c.y, seed: c.seed }))); }
+function addCrack(x, y){
+  const c = { x: x / W, y: y / H, seed: (Math.random() * 4294967295) >>> 0, growing: true, t0: performance.now() };
+  c.branches = buildCrack(c); cracks.push(c);
+  if (cracks.length > MAX_CRACKS){ cracks.shift(); bake(); }
+  saveCracks();
+  for (let i = 0; i < 14; i++) dust.push({ x, y, vx: (Math.random() - 0.5) * 120, vy: (Math.random() - 0.7) * 120, life: 0, max: 0.6 + Math.random() * 0.7 });
+}
+
+/* ---------- layout ---------- */
+function placeKeyhole(){
+  const r = mulberry32(hash(today + ':k:' + found));
+  const ok = junctions.filter(([x, y]) => x > W * 0.08 && x < W * 0.92 && y > H * 0.1 && y < H * 0.84 &&
+    !(Math.abs(x - watch.x) < watch.R * 1.6 && y > watch.y - watch.R * 1.6 && y < watch.y + watch.R * 2.6));
+  const list = ok.length ? ok : junctions;
+  const p = list[Math.floor(r() * list.length)] || [W * 0.2, H * 0.3];
+  keyhole.x = p[0]; keyhole.y = p[1];
+}
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = Math.max(1, window.innerWidth); H = Math.max(1, window.innerHeight); S = Math.min(W, H);
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  const land = W > H * 1.15;
+  watch.R = S * (land ? 0.2 : 0.27);
+  watch.x = land ? W * 0.69 : W * 0.5;
+  watch.y = land ? H * 0.43 : H * 0.34;
+  buildTiles();
+  for (const c of cracks){ c.branches = null; }
+  bake(); placeKeyhole();
+}
+
+/* ---------- the watch ---------- */
+const ECLIPSE = Date.UTC(2027, 7, 2, 8, 50), ECL_START = Date.UTC(2026, 11, 5);
+function hand(x, y, ang, len, tail, w, style){
+  ctx.strokeStyle = style; ctx.lineWidth = w; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x - Math.cos(ang) * tail, y - Math.sin(ang) * tail); ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); ctx.stroke();
+}
+function drawWatch(now){
+  const { x, y, R } = watch, d = new Date(now);
+  ctx.save();
+  const halo = ctx.createRadialGradient(x, y, R * 0.9, x, y, R * 1.5);
+  halo.addColorStop(0, 'rgba(226,188,110,0.07)'); halo.addColorStop(1, 'rgba(226,188,110,0)');
+  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(x, y, R * 1.5, 0, TAU); ctx.fill();
+  const dial = ctx.createRadialGradient(x, y - R * 0.25, R * 0.1, x, y, R);
+  dial.addColorStop(0, 'rgba(16,27,70,0.82)'); dial.addColorStop(1, 'rgba(5,9,28,0.9)');
+  ctx.fillStyle = dial; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.fill();
+  // bow and crown
+  ctx.strokeStyle = gold(0.85); ctx.lineWidth = Math.max(1.5, R * 0.02);
+  ctx.beginPath(); ctx.arc(x, y - R * 1.2, R * 0.105, 0, TAU); ctx.stroke();
+  ctx.fillStyle = gold(0.9); ctx.fillRect(x - R * 0.055, y - R * 1.1, R * 0.11, R * 0.1);
+  // case
+  ctx.lineWidth = Math.max(1.6, R * 0.022); ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.stroke();
+  ctx.strokeStyle = gold(0.35); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, R * 0.955, 0, TAU); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = R * 0.012; ctx.beginPath(); ctx.arc(x, y, R * 0.9, Math.PI * 1.08, Math.PI * 1.42); ctx.stroke();
+  // ticks
+  for (let i = 0; i < 60; i++){
+    const a = i / 60 * TAU - Math.PI / 2, major = i % 5 === 0;
+    ctx.strokeStyle = gold(major ? 0.9 : 0.4); ctx.lineWidth = major ? Math.max(1.2, R * 0.012) : 1;
+    ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * R * 0.93, y + Math.sin(a) * R * 0.93);
+    ctx.lineTo(x + Math.cos(a) * R * (major ? 0.855 : 0.9), y + Math.sin(a) * R * (major ? 0.855 : 0.9)); ctx.stroke();
+  }
+  // numerals and maker's name
+  ctx.fillStyle = gold(0.9); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `600 ${R * 0.14}px ${SERIF}`; setSpacing(ctx, '0px');
+  ctx.fillText('XII', x, y - R * 0.71); ctx.fillText('III', x + R * 0.7, y); ctx.fillText('IX', x - R * 0.7, y);
+  ctx.fillStyle = gold(0.5); ctx.font = `600 ${Math.max(8, R * 0.052)}px ${SERIF}`; setSpacing(ctx, '0.32em');
+  ctx.fillText('SHEFFIE', x + R * 0.01, y - R * 0.44); setSpacing(ctx, '0px');
+  // eclipse subdial
+  const sx = x, sy = y + R * 0.47, sr = R * 0.2, p = clamp((now - ECL_START) / (ECLIPSE - ECL_START), 0, 1);
+  ctx.save(); ctx.beginPath(); ctx.arc(sx, sy, sr, 0, TAU); ctx.fillStyle = 'rgba(3,6,20,0.9)'; ctx.fill(); ctx.clip();
+  const sun = sr * 0.5;
+  if (p > 0.97){ const co = ctx.createRadialGradient(sx, sy, sun, sx, sy, sr); co.addColorStop(0, 'rgba(255,240,210,0.7)'); co.addColorStop(1, 'rgba(255,240,210,0)'); ctx.fillStyle = co; ctx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2); }
+  const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, sun); sg.addColorStop(0, '#fff3c4'); sg.addColorStop(1, '#f0a33a');
+  ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, sy, sun, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#04081c'; ctx.beginPath(); ctx.arc(sx - (1 - p) * sun * 2.15, sy, sun * 1.03, 0, TAU); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = gold(0.6); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(sx, sy, sr, 0, TAU); ctx.stroke();
+  // hands
+  const ms = d.getMilliseconds(), s = d.getSeconds() + ms / 1000, m = d.getMinutes() + s / 60, h = (d.getHours() % 12) + m / 60;
+  hand(x, y, h / 12 * TAU - Math.PI / 2, R * 0.48, R * 0.08, Math.max(2.4, R * 0.03), gold(0.95));
+  hand(x, y, m / 60 * TAU - Math.PI / 2, R * 0.76, R * 0.1, Math.max(1.6, R * 0.018), gold(0.95));
+  hand(x, y, s / 60 * TAU - Math.PI / 2, R * 0.82, R * 0.16, 1.1, 'rgba(255,140,60,0.95)');
+  ctx.fillStyle = '#ffb066'; ctx.beginPath(); ctx.arc(x, y, Math.max(2.5, R * 0.022), 0, TAU); ctx.fill();
+  // under the watch
+  const days = Math.ceil((ECLIPSE - now) / 864e5);
+  const fsL = clamp(R * 0.075, 11, 17), fs = clamp(R * 0.13, 17, 28);
+  let yy = y + R * 1.24;
+  ctx.fillStyle = gold(0.8); ctx.font = `600 ${fsL}px ${SERIF}`; setSpacing(ctx, '0.22em');
+  ctx.fillText(days > 0 ? `${days} DAYS TO TOTALITY` : (days > -1 ? 'TOTALITY. LOOK UP.' : 'WE SAW IT GO DARK'), x, yy); setSpacing(ctx, '0px');
+  yy += fsL * 1.55;
+  ctx.fillStyle = gold(0.5); ctx.font = `italic 500 ${fsL * 1.12}px ${SERIF}`;
+  if (days > 0) ctx.fillText('on the coast, not at the villa', x, yy);
+  yy += fs * 1.9;
+  const la = clamp((performance.now() - lineT0) / 700, 0, 1);
+  ctx.font = `italic 500 ${fs}px ${SERIF}`; ctx.fillStyle = `rgba(238,228,204,${0.9 * la})`;
+  const lines = wrap(ctx, currentLine(now), Math.min(W * 0.86, R * 3));
+  for (const ln of lines){ ctx.fillText(ln, x, yy); yy += fs * 1.22; }
+  ctx.fillStyle = gold(0.6 * la); ctx.font = `italic 500 ${fs * 0.82}px ${SERIF}`; ctx.fillText('D.', x, yy + fs * 0.1);
+  ctx.restore();
+}
+
+/* ---------- the secret ---------- */
+const PALS = [
+  { a: '#0d3236', b: '#041416', glow: [255, 170, 92],  pane: ['rgba(40,170,160,0.45)', 'rgba(255,150,70,0.45)'] },
+  { a: '#2a1638', b: '#0f0718', glow: [255, 190, 124], pane: ['rgba(190,110,220,0.4)', 'rgba(255,200,110,0.42)'] },
+  { a: '#143021', b: '#06130b', glow: [255, 208, 132], pane: ['rgba(90,190,120,0.4)', 'rgba(255,210,120,0.42)'] },
+  { a: '#371712', b: '#150705', glow: [255, 168, 100], pane: ['rgba(230,90,70,0.4)', 'rgba(255,196,110,0.42)'] },
+  { a: '#122249', b: '#050a1d', glow: [255, 216, 152], pane: ['rgba(96,132,255,0.45)', 'rgba(255,214,140,0.42)'] }
+];
+const ROOM_NAMES = ['The Winter Library', 'The Green Conservatory', 'A Music Room, Untuned', 'The Map Room', 'The Clock Room', 'A Gallery of Small Frames', 'The Observatory Stair', 'The Sewing Room', 'A Ballroom Under Dust Sheets', 'The Apothecary’s Pantry', 'The Blue Study', 'A Corridor of Doors', 'The Orangery', 'The Stair That Goes Further', 'The Painted Room', 'The Velvet Parlour'];
+const ROOM_NOTES = ['One chair, facing the window.', 'Somebody left the lamp on for you.', 'The wallpaper is older than the house.', 'There’s a second door at the back.', 'Everything in here is yours. It always was.', 'Dust sheets on everything, and under them, more.', 'It smells of beeswax and cold stone.', 'The clock in here keeps a different time.', 'It’s been behind that tile the whole time.', 'Mind the third stair.', 'The settee is teal velvet and nobody has sat on it in years.', 'The window was stained glass all along.'];
+function archPath(g, cx, bottom, aw, ah){
+  const r = aw / 2, top = bottom - ah + r;
+  g.beginPath(); g.moveTo(cx - r, bottom); g.lineTo(cx - r, top); g.arc(cx, top, r, Math.PI, 0); g.lineTo(cx + r, bottom);
+}
+function drawRoom(now){
+  const first = room.first, r = mulberry32(room.seed), pal = first ? PALS[4] : PALS[Math.floor(r() * PALS.length)];
+  const cx = W / 2, vy = H * 0.5, t = now / 1000, gl = pal.glow.join(',');
+  ctx.fillStyle = pal.b; ctx.fillRect(0, 0, W, H);
+  const wg = ctx.createRadialGradient(cx, vy, 0, cx, vy, Math.max(W, H) * 0.75);
+  wg.addColorStop(0, pal.a); wg.addColorStop(1, pal.b); ctx.fillStyle = wg; ctx.fillRect(0, 0, W, H);
+  const aw0 = Math.min(W * 0.8, H * 0.78), ah0 = Math.min(H * 0.8, aw0 * 1.3), floor0 = vy + ah0 * 0.52, N = 6;
+  let lastB = floor0, lastW = aw0, lastH = ah0;
+  // floorboards running to the far door
+  ctx.strokeStyle = `rgba(${gl},0.10)`; ctx.lineWidth = 1;
+  for (let i = -7; i <= 7; i++){ ctx.beginPath(); ctx.moveTo(cx + i * aw0 * 0.17, H); ctx.lineTo(cx + i * aw0 * 0.012, vy + (floor0 - vy) * Math.pow(0.7, N - 1)); ctx.stroke(); }
+  for (let k = 0; k < N; k++){
+    const s = Math.pow(0.7, k), aw = aw0 * s, ah = ah0 * s, bottom = vy + (floor0 - vy) * s;
+    archPath(ctx, cx, bottom, aw, ah); ctx.fillStyle = `rgba(${gl},${0.04 + k * 0.012})`; ctx.fill();
+    ctx.strokeStyle = gold(0.62 - k * 0.07); ctx.lineWidth = 0.6 + 1.6 * s; ctx.stroke();
+    archPath(ctx, cx, bottom, aw * 0.93, ah * 0.955); ctx.strokeStyle = gold(0.2); ctx.lineWidth = 0.8; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - aw * 0.62, bottom); ctx.lineTo(cx + aw * 0.62, bottom); ctx.strokeStyle = gold(0.16); ctx.stroke();
+    lastB = bottom; lastW = aw; lastH = ah;
+  }
+  // the lit doorway at the end, with its fanlight
+  const rr = lastW / 2, top = lastB - lastH + rr;
+  archPath(ctx, cx, lastB, lastW, lastH);
+  const dg = ctx.createRadialGradient(cx, top + lastH * 0.2, 0, cx, top + lastH * 0.2, lastH);
+  dg.addColorStop(0, `rgba(${gl},0.95)`); dg.addColorStop(1, `rgba(${gl},0.25)`); ctx.fillStyle = dg; ctx.fill();
+  for (let i = 0; i < 6; i++){
+    ctx.beginPath(); ctx.moveTo(cx, top); ctx.arc(cx, top, rr * 0.96, Math.PI + i * Math.PI / 6, Math.PI + (i + 1) * Math.PI / 6); ctx.closePath();
+    ctx.fillStyle = pal.pane[i % 2]; ctx.fill(); ctx.strokeStyle = 'rgba(20,10,4,0.7)'; ctx.lineWidth = 1; ctx.stroke();
+  }
+  const bloom = ctx.createRadialGradient(cx, top, 0, cx, top, aw0 * 0.55);
+  bloom.addColorStop(0, `rgba(${gl},${0.32 + 0.04 * Math.sin(t * 1.7)})`); bloom.addColorStop(1, `rgba(${gl},0)`);
+  ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = bloom; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over';
+  // whiplash curves in the spandrels
+  const r0 = aw0 / 2, top0 = floor0 - ah0 + r0;
+  ctx.strokeStyle = gold(0.5); ctx.lineWidth = 1.4; ctx.fillStyle = gold(0.6);
+  for (const m of [1.13, 1.2]){
+    const px = r0 * m, py = top0 - r0 * (m + 0.06);
+    ctx.globalAlpha = m > 1.15 ? 0.45 : 1;
+    ctx.beginPath(); ctx.moveTo(cx - px, floor0); ctx.lineTo(cx - px, top0);
+    ctx.bezierCurveTo(cx - px, top0 - r0 * 0.75, cx - px * 0.6, py, cx, py);
+    ctx.bezierCurveTo(cx + px * 0.6, py, cx + px, top0 - r0 * 0.75, cx + px, top0); ctx.lineTo(cx + px, floor0); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  for (const sd of [-1, 1]){
+    const bx = cx + sd * r0 * 1.13;
+    ctx.beginPath(); ctx.arc(bx, top0, 4, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(bx, top0); ctx.bezierCurveTo(bx - sd * r0 * 0.1, top0 - r0 * 0.1, bx - sd * r0 * 0.12, top0 - r0 * 0.3, cx + sd * r0 * 0.93, top0 - r0 * 0.37); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx + sd * r0 * 0.93, top0 - r0 * 0.37, 2.6, 0, TAU); ctx.fill();
+  }
+  for (const dx of [-1, 0, 1]){ ctx.beginPath(); ctx.arc(cx + dx * r0 * 0.07, top0 - r0 * (1.1 - Math.abs(dx) * 0.012), dx ? 2.4 : 3.6, 0, TAU); ctx.fill(); }
+  // dust in the lamplight
+  for (let i = 0; i < 26; i++){
+    const px = cx + (r() - 0.5) * aw0 * 0.9 + Math.sin(t * 0.3 + i) * 8, py = H * 0.2 + r() * H * 0.6 + Math.cos(t * 0.23 + i * 2) * 10;
+    ctx.fillStyle = `rgba(${gl},${0.12 + 0.12 * Math.sin(t + i)})`; ctx.beginPath(); ctx.arc(px, py, 1 + r(), 0, TAU); ctx.fill();
+  }
+  const vg = ctx.createRadialGradient(cx, vy, S * 0.3, cx, vy, Math.max(W, H) * 0.8);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.72)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+  // the card on the door
+  const num = first ? 38 : 100 + Math.floor(r() * 880);
+  const name = first ? 'Marry me, Fallon.' : ROOM_NAMES[Math.floor(r() * ROOM_NAMES.length)];
+  const note = first ? 'Proposal No. 38. I hid it behind a tile so you’d have to come looking.' : ROOM_NOTES[Math.floor(r() * ROOM_NOTES.length)];
+  const ta = clamp(((now - room.t0) - 700) / 700, 0, 1), fsN = clamp(S * 0.058, 24, 46), fsS = clamp(S * 0.026, 14, 20);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  let yy = Math.min(H * 0.8, floor0 + fsN * 0.9);
+  const band = ctx.createLinearGradient(0, yy - fsN * 2.6, 0, yy + fsN * 0.4);
+  band.addColorStop(0, 'rgba(0,0,0,0)'); band.addColorStop(1, `rgba(0,0,0,${0.62 * ta})`);
+  ctx.fillStyle = band; ctx.fillRect(0, yy - fsN * 2.6, W, H);
+  ctx.fillStyle = gold(0.85 * ta); ctx.font = `600 ${fsS * 0.82}px ${SERIF}`; setSpacing(ctx, '0.3em');
+  ctx.fillText('ROOM No. ' + num, cx, yy - fsN * 0.75); setSpacing(ctx, '0px');
+  ctx.fillStyle = `rgba(245,236,214,${ta})`; ctx.font = `italic 500 ${fsN}px ${SERIF}`;
+  for (const ln of wrap(ctx, name, W * 0.88)){ ctx.fillText(ln, cx, yy); yy += fsN * 1.05; }
+  ctx.fillStyle = `rgba(238,228,204,${0.78 * ta})`; ctx.font = `italic 500 ${fsS * 1.1}px ${SERIF}`;
+  for (const ln of wrap(ctx, note, Math.min(W * 0.84, 620))){ ctx.fillText(ln, cx, yy); yy += fsS * 1.4; }
+  ctx.fillStyle = gold(0.45 * ta); ctx.font = `500 ${fsS * 0.8}px ${SERIF}`; setSpacing(ctx, '0.16em');
+  ctx.fillText(`ROOMS FOUND: ${found + 1}  ·  CLICK TO LEAVE`, cx, Math.min(H - fsS * 1.4, yy + fsS * 1.1)); setSpacing(ctx, '0px');
+}
+function drawKeyhole(t){
+  const k = T / 150, { x, y } = keyhole, a = keyhole.hover ? 0.95 : 0.3 + 0.13 * Math.sin(t * 1.3);
+  ctx.save(); ctx.translate(x, y - 3 * k);
+  if (keyhole.hover){ const hg = ctx.createRadialGradient(0, 3 * k, 0, 0, 3 * k, 30 * k); hg.addColorStop(0, 'rgba(255,200,110,0.35)'); hg.addColorStop(1, 'rgba(255,200,110,0)'); ctx.fillStyle = hg; ctx.fillRect(-30 * k, -30 * k, 60 * k, 66 * k); }
+  ctx.fillStyle = gold(a);
+  ctx.beginPath(); ctx.arc(0, 0, 3.4 * k, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-1.7 * k, 2 * k); ctx.lineTo(-3.1 * k, 10 * k); ctx.lineTo(3.1 * k, 10 * k); ctx.lineTo(1.7 * k, 2 * k); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+/* ---------- input ---------- */
+function pos(e){ const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
+window.addEventListener('pointermove', e => {
+  const [x, y] = pos(e); mouse.x = x; mouse.y = y;
+  if (room) { cv.style.cursor = 'pointer'; return; }
+  keyhole.hover = Math.hypot(x - keyhole.x, y - keyhole.y) < 26;
+  const onWatch = Math.hypot(x - watch.x, y - watch.y) < watch.R;
+  cv.style.cursor = keyhole.hover || onWatch ? 'pointer' : 'crosshair';
+  if (!REDUCED && Math.hypot(x - mouse.lx, y - mouse.ly) > 16 && dust.length < 90){
+    mouse.lx = x; mouse.ly = y;
+    dust.push({ x, y, vx: (Math.random() - 0.5) * 18, vy: 6 + Math.random() * 16, life: 0, max: 0.7 + Math.random() * 0.6 });
+  }
+});
+window.addEventListener('pointerleave', () => { mouse.x = mouse.y = -9999; });
+cv.addEventListener('pointerdown', e => {
+  const [x, y] = pos(e), now = performance.now();
+  if (room){ if (!room.closing && now - room.t0 > 500){ room.closing = true; room.tc = now; } return; }
+  if (Math.hypot(x - keyhole.x, y - keyhole.y) < 26){ room = { t0: now, closing: false, tc: 0, seed: hash(today + ':room:' + found), first: found === 0 }; return; }
+  if (Math.hypot(x - watch.x, y - watch.y) < watch.R){ lineOffset++; lineT0 = now; return; }
+  addCrack(x, y);
+});
+window.addEventListener('resize', resize);
+
+/* ---------- the loop ---------- */
+let last = performance.now(), rafId = 0, timerMode = false;
+function schedule(){ if (timerMode) setTimeout(() => frame(performance.now()), 33); else rafId = requestAnimationFrame(frame); }
+function frame(pnow){
+  const dt = Math.min(0.05, (pnow - last) / 1000); last = pnow;
+  // wallpaper hosts can size the window after load without firing a resize event
+  if ((window.innerWidth > 1 && window.innerWidth !== W) || (window.innerHeight > 1 && window.innerHeight !== H)) resize();
+  const now = Date.now(), t = pnow / 1000, d = new Date(now);
+  // midnight: the wall heals over, and the keyhole moves
+  const dk = dayKey(d);
+  if (dk !== today){ today = dk; cracks = []; saveCracks(); bake(); placeKeyhole(); lineOffset = 0; lineT0 = pnow; }
+  const hr = d.getHours() + d.getMinutes() / 60;
+  const dayness = Math.pow(Math.max(0, Math.cos((hr - 13) / 24 * TAU)), 1.5), fire = 0.45 + 0.55 * (1 - dayness);
+
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(tileLayer, 0, 0, W, H);
+  if (dayness > 0.01){ ctx.fillStyle = `rgba(70,104,210,${0.13 * dayness})`; ctx.fillRect(0, 0, W, H); }
+  // hearth
+  const hg = ctx.createRadialGradient(W * 0.5, H * 1.1, 0, W * 0.5, H * 1.1, S * 0.95);
+  hg.addColorStop(0, `rgba(255,120,40,${0.2 * fire * (0.92 + 0.08 * Math.sin(t * 2.3) * Math.sin(t * 0.7))})`); hg.addColorStop(1, 'rgba(255,120,40,0)');
+  ctx.fillStyle = hg; ctx.fillRect(0, 0, W, H);
+  drawKeyhole(t);
+  // seams
+  ctx.drawImage(goldLayer, 0, 0, W, H);
+  let rebake = false;
+  for (const c of cracks){
+    if (!c.growing) continue;
+    const p = (pnow - c.t0) / GROW_MS;
+    for (const b of c.branches){
+      const f = clamp((p - b.delay) / b.dur, 0, 1), tip = drawBranch(ctx, b, f);
+      if (tip && f < 1){ const tg = ctx.createRadialGradient(tip[0], tip[1], 0, tip[0], tip[1], 14); tg.addColorStop(0, 'rgba(255,244,200,0.9)'); tg.addColorStop(1, 'rgba(255,170,60,0)'); ctx.fillStyle = tg; ctx.fillRect(tip[0] - 14, tip[1] - 14, 28, 28); }
+    }
+    if (p > 2.4){ c.growing = false; rebake = true; }
+  }
+  if (rebake) bake();
+  ctx.globalCompositeOperation = 'lighter';
+  // glints along the gold
+  if (sparkPts.length && Math.random() < Math.min(0.35, sparkPts.length / 500)){ const sp = sparkPts[Math.floor(Math.random() * sparkPts.length)]; sparkles.push({ x: sp[0], y: sp[1], life: 0, max: 0.7 + Math.random() * 0.6 }); }
+  for (let i = sparkles.length - 1; i >= 0; i--){
+    const s = sparkles[i]; s.life += dt; if (s.life > s.max){ sparkles.splice(i, 1); continue; }
+    const a = Math.sin(s.life / s.max * Math.PI), L = 6 * a;
+    ctx.strokeStyle = `rgba(255,244,200,${a})`; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(s.x - L, s.y); ctx.lineTo(s.x + L, s.y); ctx.moveTo(s.x, s.y - L); ctx.lineTo(s.x, s.y + L); ctx.stroke();
+  }
+  // embers
+  const want = (REDUCED ? 18 : 70) * fire;
+  if (embers.length < want && Math.random() < 0.5) embers.push({ x: W * (0.5 + (Math.random() + Math.random() - 1) * 0.55), y: H + 8, vx: 0, vy: -(14 + Math.random() * 30), life: 0, max: 6 + Math.random() * 9, size: 0.8 + Math.random() * 1.7, ph: Math.random() * TAU });
+  for (let i = embers.length - 1; i >= 0; i--){
+    const e = embers[i]; e.life += dt; if (e.life > e.max || e.y < -10){ embers.splice(i, 1); continue; }
+    const dx = e.x - mouse.x, dy = e.y - mouse.y, dd = Math.hypot(dx, dy);
+    if (dd < 150 && dd > 0.1){ const f = (1 - dd / 150) * 260; e.vx += dx / dd * f * dt; e.vy += dy / dd * f * dt * 0.5; }
+    e.vx *= 0.97; e.vy += (-(18 + e.size * 8) - e.vy) * 0.02;
+    e.x += (e.vx + Math.sin(t * 0.9 + e.ph) * 9) * dt; e.y += e.vy * dt;
+    const a = Math.sin(Math.min(1, e.life / e.max) * Math.PI) * (0.55 + 0.45 * Math.sin(t * 5 + e.ph));
+    ctx.fillStyle = `rgba(255,140,60,${0.10 * a})`; ctx.beginPath(); ctx.arc(e.x, e.y, e.size * 4.5, 0, TAU); ctx.fill();
+    ctx.fillStyle = `rgba(255,190,110,${0.9 * a})`; ctx.beginPath(); ctx.arc(e.x, e.y, e.size, 0, TAU); ctx.fill();
+  }
+  // gold dust off the cursor
+  for (let i = dust.length - 1; i >= 0; i--){
+    const p = dust[i]; p.life += dt; if (p.life > p.max){ dust.splice(i, 1); continue; }
+    p.vx *= 0.94; p.vy = p.vy * 0.94 + 14 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    ctx.fillStyle = `rgba(255,224,150,${0.8 * (1 - p.life / p.max)})`; ctx.fillRect(p.x, p.y, 1.4, 1.4);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  drawWatch(now);
+
+  if (room){
+    let p = ease((pnow - room.t0) / 950);
+    if (room.closing){ p = 1 - ease((pnow - room.tc) / 520); }
+    const maxR = Math.hypot(Math.max(keyhole.x, W - keyhole.x), Math.max(keyhole.y, H - keyhole.y)) + 4, rad = Math.max(0.01, p * maxR);
+    ctx.save(); ctx.beginPath(); ctx.arc(keyhole.x, keyhole.y, rad, 0, TAU); ctx.clip(); drawRoom(pnow); ctx.restore();
+    if (p < 1){ ctx.strokeStyle = gold(0.9 * (1 - p) + 0.1); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(keyhole.x, keyhole.y, rad, 0, TAU); ctx.stroke(); }
+    if (room.closing && pnow - room.tc > 520){ room = null; found++; store.set('found', found); placeKeyhole(); keyhole.hover = false; }
+  }
+  schedule();
+}
+resize();
+schedule();
+// some wallpaper hosts never fire requestAnimationFrame: fall back to a timer
+setInterval(() => { if (!timerMode && performance.now() - last > 700){ timerMode = true; if (rafId) cancelAnimationFrame(rafId); frame(performance.now()); } }, 350);
+// and some deliver mouse events without pointer events
+if (!('PointerEvent' in window)){
+  window.addEventListener('mousemove', e => window.dispatchEvent(Object.assign(new Event('pointermove'), { clientX: e.clientX, clientY: e.clientY })));
+  cv.addEventListener('mousedown', e => cv.dispatchEvent(Object.assign(new Event('pointerdown'), { clientX: e.clientX, clientY: e.clientY })));
+}
+})();
+</script>
+</body>
+</html>
